@@ -142,8 +142,9 @@ p_occupancy <- plot_seasons(fit, submodel = "occupancy")
 
 Detection predictions include survey-level components by default. Both submodels
 average over all observations in each season, occupied or not. Seasonal
-predictions are unavailable for single-season models, and occupancy predictions
-are not implemented for dynamic occupancy models.
+predictions are unavailable for single-season models. Occupancy predictions show
+occupancy probabilities for static models and zero-centred site suitability on
+the `eta` scale for dynamic models.
 
 ## Retrieving the predictions
 

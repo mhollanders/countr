@@ -11,12 +11,6 @@ linpred_occupancy <- function(
     include,
     list(intercepts = TRUE, predictors = TRUE, site = TRUE, season = TRUE)
   )
-  if (context$stan_data$dyn == 1L) {
-    cli::cli_abort(
-      "Occupancy linear predictors are not yet implemented for dynamic models."
-    )
-  }
-
   cached <- linpred_cache_get(fit, context$key)
   if (is.null(cached)) {
     data <- linpred_metadata(context$countr_data, context$stan_data) |>

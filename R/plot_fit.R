@@ -1044,8 +1044,9 @@ plot_realised <- function(
 #'
 #' The complete linear predictor is averaged over all observations within each
 #' season, occupied or not, on the link scale. Detection predictions include
-#' survey-level components. Occupancy predictions are unavailable for dynamic
-#' models.
+#' survey-level components. Seasonal predictions are unavailable for
+#' single-season models. Occupancy predictions show probabilities for static
+#' models and zero-centred site suitability on the `eta` scale for dynamic models.
 #'
 #' @param fit A fitted model object from [countr()].
 #' @param submodel `character`. Predictions of submodel to plot. One of
@@ -1056,8 +1057,9 @@ plot_realised <- function(
 #'   also support `exposures`, `survey`, and `OLRE`. Default: `TRUE` for all.
 #' @param back_transform `logical`. Only used when
 #'   `include = list(intercepts = TRUE)`. If `TRUE` (default), predictions are
-#'   back-transformed via `inv_logit()` for occupancy or `exp()` for detection.
-#'   If `FALSE`, values remain on the link scale.
+#'   back-transformed via `inv_logit()` for static occupancy or `exp()` for
+#'   detection. If `FALSE`, values remain on the link scale. Ignored for dynamic
+#'   occupancy, which always plots zero-centred site suitability.
 #' @param by_region `logical`. If `TRUE`, plots predictions by region. If
 #'   `FALSE` (default), averages over regions.
 #' @param species `character`. Vector of species to plot. If `NULL` (default),
@@ -1105,8 +1107,9 @@ plot_seasons <- function(
     )
   }
   survey_length <- attr(countr_data, "survey_length")
-  transform <- back_transform && !isFALSE(include$intercepts)
-  if (isFALSE(include$intercepts) && back_transform) {
+  suitability <- submodel == "occupancy" && stan_data$dyn
+  transform <- back_transform && !suitability && !isFALSE(include$intercepts)
+  if (!suitability && isFALSE(include$intercepts) && back_transform) {
     cli::cli_warn(
       "{.arg back_transform = TRUE} has no effect when
       {.arg include = list(intercepts = FALSE)}."
@@ -1176,7 +1179,9 @@ plot_seasons <- function(
   )
 
   # axis label
-  y_lab <- if (submodel == "occupancy") {
+  y_lab <- if (suitability) {
+    "Zero-centred Site Suitability"
+  } else if (submodel == "occupancy") {
     paste0("Occupancy ", if (transform) "Probability" else "Log Odds")
   } else {
     paste0(

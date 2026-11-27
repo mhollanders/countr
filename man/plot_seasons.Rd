@@ -32,8 +32,9 @@ also support \code{exposures}, \code{survey}, and \code{OLRE}. Default: \code{TR
 
 \item{back_transform}{\code{logical}. Only used when
 \code{include = list(intercepts = TRUE)}. If \code{TRUE} (default), predictions are
-back-transformed via \code{inv_logit()} for occupancy or \code{exp()} for detection.
-If \code{FALSE}, values remain on the link scale.}
+back-transformed via \code{inv_logit()} for static occupancy or \code{exp()} for
+detection. If \code{FALSE}, values remain on the link scale. Ignored for dynamic
+occupancy, which always plots zero-centred site suitability.}
 
 \item{by_region}{\code{logical}. If \code{TRUE}, plots predictions by region. If
 \code{FALSE} (default), averages over regions.}
@@ -69,8 +70,9 @@ rates by season.
 \details{
 The complete linear predictor is averaged over all observations within each
 season, occupied or not, on the link scale. Detection predictions include
-survey-level components. Occupancy predictions are unavailable for dynamic
-models.
+survey-level components. Seasonal predictions are unavailable for
+single-season models. Occupancy predictions show probabilities for static
+models and zero-centred site suitability on the \code{eta} scale for dynamic models.
 }
 \seealso{
 \code{\link[=countr]{countr()}}, \code{\link[=plot_intercepts]{plot_intercepts()}}, \code{\link[=plot_coefficients]{plot_coefficients()}},

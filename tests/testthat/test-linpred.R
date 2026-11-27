@@ -1,4 +1,4 @@
-make_linpred_fixture <- function(regional = TRUE) {
+make_linpred_fixture <- function(regional = TRUE, dynamic = FALSE) {
   sites <- factor(c("site a", "site b"))
   regions <- factor(c("north", "south"))
   species <- factor(c("species a", "species b"))
@@ -43,6 +43,9 @@ make_linpred_fixture <- function(regional = TRUE) {
     dlm = array(seq_len(4 * 2), c(4, 2)),
     epsilon = array(seq_len(4 * 2) / 10, c(4, 2))
   )
+  if (dynamic) {
+    values$alpha[1, , ] <- 0
+  }
   data <- list(
     i_k = 1:2,
     k_i = c(1L, 1L),
@@ -66,7 +69,7 @@ make_linpred_fixture <- function(regional = TRUE) {
     data,
     list(
       random = rep(1L, 5),
-      dyn = 0L,
+      dyn = as.integer(dynamic),
       P_exp = 1L,
       OD = 1L
     )
@@ -405,10 +408,38 @@ test_that("plot_seasons averages full detection and occupancy predictors", {
   )
 })
 
-test_that("dynamic occupancy has an explicit error", {
+test_that("neither submodel is available for single-season fits", {
   fixture <- make_linpred_fixture()
-  stan_data <- attr(fixture$fit, "stan_data")
-  stan_data$dyn <- 1L
-  attr(fixture$fit, "stan_data") <- stan_data
-  expect_error(linpred_occupancy(fixture$fit), "dynamic models")
+  attr(fixture$fit, "stan_data")$K <- 1L
+
+  for (submodel in c("detection", "occupancy")) {
+    expect_error(
+      plot_seasons(fixture$fit, submodel = submodel),
+      "single season models"
+    )
+  }
+})
+
+test_that("dynamic occupancy plots zero-centred site suitability", {
+  fixture <- make_linpred_fixture(regional = FALSE, dynamic = TRUE)
+  attr(fixture$fit, "stan_data")$K <- 2L
+  attr(fixture$fit, "stan_data")$S <- 2L
+  attr(attr(fixture$fit, "countr_data"), "survey_length") <- 1
+  attr(attr(fixture$fit, "countr_data"), "reference_dates") <- tibble::tibble(
+    .season = factor("2024"),
+    .start = as.Date("2024-01-01")
+  )
+
+  result <- plot_seasons(fixture$fit, submodel = "occupancy")
+  expected <- linpred_occupancy(fixture$fit) |>
+    dplyr::summarise(
+      eta = posterior::rvar_mean(eta),
+      .by = c(.season, .scientificName)
+    )
+
+  expect_equal(
+    posterior::draws_of(result$data$pred),
+    posterior::draws_of(expected$eta)
+  )
+  expect_equal(result$labels$y, "Zero-centred Site Suitability")
 })

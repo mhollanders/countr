@@ -23,6 +23,7 @@
 #'   `scientificName`, and `eventStart`, or the original dataframe if
 #'   `thin_minutes = 0`, with `thin_minutes` stored as attribute.
 #' @seealso [make_data()]
+#' @keywords internal
 #' @export
 thin_observations <- function(
   observations,

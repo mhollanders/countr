@@ -34,7 +34,6 @@ reference:
       - pp_check.countr_fit
   - title: Helpers
     contents:
-      - thin_observations
       - window_observations
       - find_failures
       - find_seasons

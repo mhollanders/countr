@@ -47,3 +47,4 @@ retaining only the record with the highest count from each cluster.
 \seealso{
 \code{\link[=make_data]{make_data()}}
 }
+\keyword{internal}
