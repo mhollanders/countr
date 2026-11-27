@@ -71,6 +71,9 @@ parameter. Default: \code{c(1, 1)}.}
 Gamma(shape, rate) prior on the detection variance partition sparsity
 parameter. Default: \code{c(1, 1)}.}
 
+\item{delta}{Numeric vector of length 2. \code{c(mean, sd)} for a Normal(mean, sd)
+prior on mean exposure effects. Default: \code{c(0, 1)}.}
+
 \item{tau_temp}{Numeric vector of length 2. \code{c(shape, rate)} for a
 Gamma(shape, rate) prior on the mean lifetime (\code{1 / rate}) of exponential
 temporal decay of exposures, in units of the chosen \code{survey_length}.
@@ -115,6 +118,15 @@ Default: \code{c(1, 1)}.}
 \item{psi_nu_ell}{Numeric vector of length 2. \code{c(alpha, beta)} for an
 InvGamma(alpha, beta) prior on the occupancy season GP length scale.
 Default: \code{c(1, 1)}.}
+
+\item{sigma_bar}{Positive scalar. Rate parameter for the approximate
+penalised-complexity prior on baseline overdispersion. For negative
+binomial models, an Exponential(\code{sigma_bar}) prior is placed
+directly on \code{sigma_bar = 1 / sqrt(phi)}. For geometric Poisson models,
+the same exponential prior is placed on the overdispersion odds
+\code{omega = theta / (1 - theta) = sigma_bar^2 / 2}, equivalently a
+Rayleigh(\code{1 / sqrt(sigma_bar)}) prior on \code{sigma_bar}.
+Default: \code{1}.}
 
 \item{sigma_W}{Positive scalar. Exponential prior rate on the variance of
 species/region-level hierarchical overdispersion parameters. Default: \code{1}.}
@@ -170,15 +182,6 @@ matrix of species-specific season effects on occupancy. Default: \code{1}.}
 correlation matrix of species-specific OLRE residuals. Default: \code{1}.}
 
 \item{verbose}{Logical. If \code{TRUE} (default), prints list of priors.}
-
-\item{sigma_bar_lambda}{Positive scalar. Rate parameter for the approximate
-penalised-complexity prior on baseline overdispersion. For negative
-binomial models, an Exponential(\code{sigma_bar_lambda}) prior is placed
-directly on \code{sigma_bar = 1 / sqrt(phi)}. For geometric Poisson models,
-the same exponential prior is placed on the overdispersion odds
-\code{omega = theta / (1 - theta) = sigma_bar^2 / 2}, equivalently a
-Rayleigh(\code{1 / sqrt(sigma_bar_lambda)}) prior on \code{sigma_bar}.
-Default: \code{1}.}
 }
 \value{
 An \code{countr_priors} object (a named list) for use with \code{\link[=countr]{countr()}}.

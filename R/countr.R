@@ -74,9 +74,6 @@
 #'   `[N, S]` prediction array (`yrep`); `"Q"` returns only the `[IK, S]`
 #'   aggregated counts for each deployment (`Qrep`). For large datasets,
 #'   `"Q"` or `"none"` can substantially reduce memory usage and sampling time.
-#' @param latent `logical`. If `TRUE` (default), latent occupancy states `z`
-#'   are recovered for each species using the forward-backward sampling
-#'   algorithm.
 #' @param loo_draws Non-negative integer. Number of Monte Carlo draws used to
 #'   marginalise site-level random effects in the pointwise log-likelihood.
 #'   Default: `100`, which replaces the conditional values in `log_lik` with

@@ -464,7 +464,11 @@ plot_correlations <- function(
       "No predictors or random effects were found in {.arg fit}."
     )
   }
-  fit_draws <- posterior::as_draws_rvars(stanli::as_draws_array(fit))
+  fit_draws <- if (inherits(fit, "draws_rvars")) {
+    fit
+  } else {
+    posterior::as_draws_rvars(stanli::as_draws_array(fit))
+  }
   for (variable in components$variable) {
     draws[[variable]] <- fit_draws[[variable]][cbind(1L, draws$s, draws$ss)]
   }

@@ -334,6 +334,7 @@ linpred_variables <- function(stan_data, submodel) {
 }
 
 linpred_resample <- function(draws, ndraws, seed) {
+  draws <- posterior::as_draws_rvars(draws)
   if (!is.null(seed)) {
     set.seed(seed)
   }

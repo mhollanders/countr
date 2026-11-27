@@ -24,6 +24,8 @@
 #' @param mu_theta Numeric vector of length 2. `c(shape, rate)` for a
 #'   Gamma(shape, rate) prior on the detection variance partition sparsity
 #'   parameter. Default: `c(1, 1)`.
+#' @param delta Numeric vector of length 2. `c(mean, sd)` for a Normal(mean, sd)
+#'   prior on mean exposure effects. Default: `c(0, 1)`.
 #' @param tau_temp Numeric vector of length 2. `c(shape, rate)` for a
 #'   Gamma(shape, rate) prior on the mean lifetime (`1 / rate`) of exponential
 #'   temporal decay of exposures, in units of the chosen `survey_length`.
@@ -58,13 +60,13 @@
 #' @param psi_nu_ell Numeric vector of length 2. `c(alpha, beta)` for an
 #'   InvGamma(alpha, beta) prior on the occupancy season GP length scale.
 #'   Default: `c(1, 1)`.
-#' @param sigma_bar_lambda Positive scalar. Rate parameter for the approximate
+#' @param sigma_bar Positive scalar. Rate parameter for the approximate
 #'   penalised-complexity prior on baseline overdispersion. For negative
-#'   binomial models, an Exponential(`sigma_bar_lambda`) prior is placed
+#'   binomial models, an Exponential(`sigma_bar`) prior is placed
 #'   directly on `sigma_bar = 1 / sqrt(phi)`. For geometric Poisson models,
 #'   the same exponential prior is placed on the overdispersion odds
 #'   `omega = theta / (1 - theta) = sigma_bar^2 / 2`, equivalently a
-#'   Rayleigh(`1 / sqrt(sigma_bar_lambda)`) prior on `sigma_bar`.
+#'   Rayleigh(`1 / sqrt(sigma_bar)`) prior on `sigma_bar`.
 #'   Default: `1`.
 #' @param sigma_W Positive scalar. Exponential prior rate on the variance of
 #'   species/region-level hierarchical overdispersion parameters. Default: `1`.

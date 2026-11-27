@@ -46,16 +46,14 @@ stanli::stanli_install()
 ### 1. Prepare data
 
 `make_data()` accepts deployment and observation data frames following the
-[camtrapDP](https://tdwg.github.io/camtrap-dp/) format:
+[CamtrapDP](https://tdwg.github.io/camtrap-dp/) format:
 ```r
 data <- make_data(
   deployments = deployments,
   observations = observations,
   failures = failures,  # also accepts failure dates per site
-  survey_length = 14, # aggregate to 2-weekly survey periods
-  window_minutes = 30,  # use 30-minute windows, retaining highest count
-  detection_site_predictors = site_predictors,
-  survey_predictors = survey_predictors 
+  survey_length = 7, # aggregate to weekly survey periods
+  window_minutes = 30  # use 30-minute windows, retaining highest count
 )
 data
 #> ── countr data ─────────────────────────────────────────────────────
@@ -80,14 +78,14 @@ data
 # set some priors for hyperparameters (unspecified use defaults)
 priors <- set_priors(
   psi_bar = c(1, 2),  # Beta(1, 2) for mean occupancy
-  psi_R2 = c(2, 3)   # Beta(2, 3) for logit occupancy R2
+  mu_R2 = c(2, 3)   # Beta(2, 3) for log detection R2
 )
 #> ── countr priors ───────────────────────────────────────────────────────────
 #> psi_bar: Beta(1, 2)
 #> mu_bar: Gamma(1, 1)
 #> q_bar: Gamma(1, 3)
-#> psi_R2: Beta(2, 3)
-#> mu_R2: Beta(2, 2)
+#> psi_R2: Beta(2, 2)
+#> mu_R2: Beta(2, 3)
 #> psi_theta: Gamma(1, 1)
 #> ...
 
@@ -97,7 +95,7 @@ fit <- countr(data, prior = priors, init_radius = 0.1)
 
 By default this fits a model with spatial and temporal Gaussian processes,
 logistic-normal variance decomposition, and negative binomial observation model, 
-using NUTS(https://mc-stan.org/docs/reference-manual/mcmc.html) with 4 chains. 
+using [NUTS](https://mc-stan.org/docs/reference-manual/mcmc.html) with 4 chains. 
 See `?countr` and `?set_priors` to customise the model structure and priors.
 
 ### 3. Check some output
@@ -156,7 +154,7 @@ posterior::subset_draws(draws, c("log_lik", "lprior", "psi_bar", "mu_bar")) |>
 The model stores marginal site-by-species log likelihoods (`log_lik`), the log
 prior density (`lprior`), and posterior predictions for the full detection
 history (`yrep`) or aggregated site-by-species counts (`Qrep`). Site-level random
-effects are Monte Carlo marginalised out reduce high Pareto *k* values.
+effects are Monte Carlo marginalised out to reduce high Pareto *k* values.
 
 ## Learn more
 

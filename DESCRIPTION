@@ -6,6 +6,8 @@ Authors@R:
            comment = c(ORCID = "0000-0003-0796-1018"))
 Description: Bayesian (multispecies, multiseason) occupancy models for ARU data using
     Stan.
+Depends:
+    R (>= 4.1.0)
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
@@ -17,6 +19,7 @@ Suggests:
     testthat (>= 3.0.0)
 Config/testthat/edition: 3
 Imports: 
+    abind,
     bayesplot (>= 1.15.0.9000),
     cli,
     dplyr,

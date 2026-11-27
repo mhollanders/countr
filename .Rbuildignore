@@ -7,3 +7,15 @@
 ^man/figures/._.*$
 ^_pkgdown\.yml$
 ^\.claude$
+^\.github$
+^AGENTS\.md$
+^LICENSE\.md$
+^countr\.Rproj$
+^slides$
+^\.posit$
+^\.quarto$
+^\.venv$
+^docs$
+^vignettes/\.quarto$
+^inst/stan/countr$
+^inst/stan/\.countr\.cmdstanr\.json$

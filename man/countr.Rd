@@ -144,10 +144,6 @@ User's Guide} for details on tuning grainsize.}
 \item{...}{Additional arguments passed to \code{\link[stanli:sample_model]{stanli::sample_model()}} when
 \code{sampler = "nuts"} or \code{\link[stanli:sample_walnuts]{stanli::sample_walnuts()}} when
 \code{sampler = "walnuts"}.}
-
-\item{latent}{\code{logical}. If \code{TRUE} (default), latent occupancy states \code{z}
-are recovered for each species using the forward-backward sampling
-algorithm.}
 }
 \value{
 A \code{countr_fit} object, which extends the fitted \code{stanli} object with

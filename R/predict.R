@@ -245,7 +245,7 @@ predict <- function(
     if (!full_posterior) {
       psi_beta <- median(psi_beta)
     } else if (!is.null(ndraws)) {
-      psi_beta <- tidybayes:::sample_draws_from_rvars_(
+      psi_beta <- linpred_resample(
         psi_beta,
         ndraws = ndraws,
         seed = seed
@@ -294,7 +294,7 @@ predict <- function(
     # if (!full_posterior) {
     #   psi_beta <- median(psi_beta)
     # } else if (!is.null(ndraws)) {
-    #   psi_beta <- tidybayes:::sample_draws_from_rvars_(
+    #   psi_beta <- linpred_resample(
     #     psi_beta,
     #     ndraws = ndraws,
     #     seed = seed
@@ -377,7 +377,7 @@ predict <- function(
       if (!full_posterior) {
         params <- purrr::map(params, median)
       } else if (!is.null(ndraws)) {
-        params <- tidybayes:::sample_draws_from_rvars_(
+        params <- linpred_resample(
           params,
           ndraws = ndraws,
           seed = seed
@@ -556,7 +556,7 @@ predict <- function(
       if (!full_posterior) {
         beta <- median(beta)
       } else if (!is.null(ndraws)) {
-        beta <- tidybayes:::sample_draws_from_rvars_(
+        beta <- linpred_resample(
           beta,
           ndraws = ndraws,
           seed = seed
@@ -615,7 +615,7 @@ predict <- function(
         if (!full_posterior) {
           params <- purrr::map(params, median)
         } else if (!is.null(ndraws)) {
-          params <- tidybayes:::sample_draws_from_rvars_(
+          params <- linpred_resample(
             params,
             ndraws = ndraws,
             seed = seed
