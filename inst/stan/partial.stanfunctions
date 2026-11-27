@@ -1,0 +1,588 @@
+/**
+ * Partial sum function summing over sites. Identical to model block except
+ * for distributed lag effects, which are incremented here.
+ *
+ * @param sites           Partial slice of sites [I]
+ * @param start           Start of slice
+ * @param end             End of slice
+ *
+ * @return log_lik   Joint log likelihood across partial sites and species
+ */
+real partial_sites_countr_lpmf(data array[] int sites, data int start, 
+  data int end, data array[,] int y, data array[,] int Q, data vector tau, 
+  data vector log_Delta, data array[] int K_i, data array[] int J_ik, 
+  data array[] int i_k, data array[] int k_i, data array[] int j_ik, 
+  data array[] int region, data array[] int P, data array[] int P_r, 
+  data array[] int P_cat, data array[] int P_cat_r, data array[] int P_ord, 
+  data array[] int P_ord_r, data array[] int random, 
+  data matrix X1, data array[,] int X_cat1, data array[,] int X_ord1, 
+  data matrix X2, data array[,] int X_cat2, data array[,] int X_ord2, 
+  data matrix X3, data array[,] int X_cat3, data array[,] int X_ord3,
+  data array[] int I2_p, data array[] int i2_p, data array[] int E_p, 
+  data array[] int I2_e, data array[] int i2_e, data array[] int I_e,
+  data array[] int i_e, data array[,] int e_f_l, 
+  data array[] int E_spatial, data matrix dist, data matrix X_exp,
+  vector alpha_bar, array[] matrix alpha, matrix lambda, 
+  array[] matrix psi_beta, array[,] matrix psi_beta_cat, 
+  array[,] matrix psi_beta_ord_realised, array[] matrix beta, 
+  array[,] matrix beta_cat, array[,] matrix beta_ord_realised, 
+  array[] matrix gamma, array[,] matrix gamma_cat, 
+  array[,] matrix gamma_ord_realised, array[] matrix delta_g, matrix tau_spat, 
+  matrix psi_iota, array[] matrix psi_nu, matrix iota, array[] matrix nu, 
+  array[] matrix kappa, matrix epsilon, matrix phi, matrix theta) {
+  int I = size(sites), i_sm1 = sites[1] - 1, i_ep1 = sites[I] + 1,
+      ik_s = sum(K_i[:i_sm1]) + 1, ik_e = sum(K_i[:sites[I]]), 
+      IK = ik_e - ik_s + 1, j_s = sum(J_ik[:ik_s - 1]) + 1, 
+      j_e = sum(J_ik[:ik_e]), N = j_e - j_s + 1, J = max(j_ik), S = size(y[1]), 
+      OLRE = rows(epsilon), NB = cols(phi), GP = cols(theta), 
+      dyn = rows(lambda) > 0, A_r = rows(alpha[1]) > 1, J_r = size(kappa) > 1,
+      OD_r = NB ? rows(phi) > 1 : GP ? rows(theta) > 1 : 0;
+  array[2] int K_r = {size(psi_nu) > 1, size(nu) > 1};
+
+  // DLM effects
+  int P_exp = size(I2_p), I2 = cols(dist);
+  array[P_exp && sum(E_spatial) ? I : 0] matrix[S, I2] h;
+  array[P_exp ? I : 0] matrix[J, S] delta_realised = rep_array(rep_matrix(
+    0, J, S), P_exp ? I : 0);
+  if (P_exp) {
+    int i2p_idx = 0, e_idx = 1, i2e_idx = 0, Ie_idx = 1, ie_idx = 0,
+        I_total = rows(dist);
+    for (p in 1:P_exp) {
+      int I_pp = I2_p[p];
+      if (E_spatial[p]) {
+        array[I_pp] int i2_pp = i2_p[i2p_idx + 1:i2p_idx + I_pp];
+        for (s in 1:S) {
+          matrix[I, I_pp] h_s = exp(-dist[sites, i2_pp] / tau_spat[s, p]);
+          for (i in 1:I) {
+            h[i, s, i2_pp] = h_s[i];
+          }
+        }
+      }
+      for (exposure in 1:E_p[p]) {
+        int f = e_f_l[e_idx, 1], l = e_f_l[e_idx, 2], I2_ee = I2_e[e_idx];
+        array[I2_ee] int i2_ee = i2_e[i2e_idx + 1:i2e_idx + I2_ee];
+        if (E_spatial[p]) {
+          for (i in 1:i_sm1) {
+            ie_idx += I_e[Ie_idx];
+            Ie_idx += 1;
+          }
+          for (i in 1:I) {
+            int I_ee = I_e[Ie_idx];
+            if (I_ee) {
+              array[I_ee] int i_ee = i_e[ie_idx + 1:ie_idx + I_ee];
+              delta_realised[i, f:l] += diag_post_multiply(
+                delta_g[e_idx, f:l], h[i, :, i_ee] * X_exp[i_ee, e_idx]);
+            }
+            Ie_idx += 1;
+            ie_idx += I_ee;
+          }
+          for (i in i_ep1:I_total) {
+            ie_idx += I_e[Ie_idx];
+            Ie_idx += 1;
+          }
+        } else {
+          matrix[l - f + 1, S] delta_g_X = delta_g[e_idx, f:l] * 
+            X_exp[i2_ee[1], e_idx];
+          for (i in 1:I) {
+            delta_realised[i, f:l] += delta_g_X;
+          }
+        }
+        e_idx += 1;
+        i2e_idx += I2_ee;
+      }
+      i2p_idx += I_pp;
+    }
+  }
+  
+  // as model block
+  matrix[IK, S] eta = A_r ? alpha[1, region[i_k[ik_s:ik_e]]] 
+    : rep_matrix(alpha[1, 1], IK);
+  if (P[1] && !P_r[1]) {
+    eta += X1[ik_s:ik_e] * psi_beta[1];
+  }
+  if (P_cat[1] && !P_cat_r[1]) {
+    for (p in 1:P_cat[1]) {
+      eta += psi_beta_cat[1, p, X_cat1[ik_s:ik_e, p]];
+    }
+  }
+  if (P_ord[1] && !P_ord_r[1]) {
+    for (p in 1:P_ord[1]) {
+      eta += psi_beta_ord_realised[1, p, X_ord1[ik_s:ik_e, p]];
+    }
+  }
+  if (random[1]) {
+    eta += psi_iota[i_k[ik_s:ik_e]];
+  }
+  if (random[2] && !K_r[1]) {
+    eta += psi_nu[1, k_i[ik_s:ik_e]];
+  }
+
+  matrix[IK, S] log_mu_ik = A_r ? alpha[2, region[i_k[ik_s:ik_e]]]
+    : rep_matrix(alpha[2, 1], IK), log_lik_y;
+  if (P[2] && !P_r[2]) {
+    log_mu_ik += X2[ik_s:ik_e] * beta[1];
+  }
+  if (P_cat[2] && !P_cat_r[2]) {
+    for (p in 1:P_cat[2]) {
+      log_mu_ik += beta_cat[1, p, X_cat2[ik_s:ik_e, p]];
+    }
+  }
+  if (P_ord[2] && !P_ord_r[2]) {
+    for (p in 1:P_ord[2]) {
+      log_mu_ik += beta_ord_realised[1, p, X_ord2[ik_s:ik_e, p]];
+    }
+  }
+  if (random[3]) {
+    log_mu_ik += iota[i_k[ik_s:ik_e]];
+  }
+  if (random[4] && !K_r[2]) {
+    log_mu_ik += nu[1, k_i[ik_s:ik_e]];
+  }
+  
+  matrix[N, S] log_mu;
+  log_mu = rep_matrix(log_Delta[j_s:j_e], S);
+  if (GP && P[3] && !P_r[3]) {
+    log_mu += X3[j_s:j_e] * gamma[1];
+  }
+  if (P_cat[3] && !P_cat_r[3]) {
+    for (p in 1:P_cat[3]) {
+      log_mu += gamma_cat[1, p, X_cat3[j_s:j_e, p]];
+    }
+  }
+  if (P_ord[3] && !P_ord_r[3]) {
+    for (p in 1:P_ord[3]) {
+      log_mu += gamma_ord_realised[1, p, X_ord3[j_s:j_e, p]];
+    }
+  }
+  if (random[5] && !J_r) {
+    log_mu += kappa[1, j_ik[j_s:j_e]];
+  }
+  if (OLRE) {
+    log_mu += epsilon[j_s:j_e];
+  }
+  
+  int j = j_s - 1, jj = 0;
+  for (ik in ik_s:ik_e) {
+    int ikk = ik - ik_s + 1, i = i_k[ik], r = region[i], k = k_i[ik], 
+        J_ikk = J_ik[ik];
+    if (P_r[1]) {
+      eta[ikk] += X1[ik] * psi_beta[r];
+    }
+    if (P_cat_r[1]) {
+      for (p in 1:P_cat[1]) {
+        eta[ikk] += psi_beta_cat[r, p, X_cat1[ik, p]];
+      }
+    }
+    if (P_ord_r[1]) {
+      for (p in 1:P_ord[1]) {
+        eta[ikk] += psi_beta_ord_realised[r, p, X_ord1[ik, p]];
+      }
+    }
+    if (K_r[1]) {
+      eta[ikk] += psi_nu[r, k];
+    }
+    if (P_r[2]) {
+      log_mu_ik[ikk] += X2[ik] * beta[r];
+    }
+    if (P_cat_r[2]) {
+      for (p in 1:P_cat[2]) {
+        log_mu_ik[ikk] += beta_cat[r, p, X_cat2[ik, p]];
+      }
+    }
+    if (P_ord_r[2]) {
+      for (p in 1:P_ord[2]) {
+        log_mu_ik[ikk] += beta_ord_realised[r, p, X_ord2[ik, p]];
+      }
+    }
+    if (K_r[2]) {
+      log_mu_ik[ikk] += nu[r, k];
+    }
+    array[J_ikk] int n = linspaced_int_array(J_ikk, j + 1, j + J_ikk);
+    matrix[J_ikk, S] log_mu_j = rep_matrix(log_mu_ik[ikk], J_ikk) + 
+      log_mu[jj + 1:jj + J_ikk];
+    if (GP && P_r[3]) {
+      log_mu_j += X3[n] * gamma[r];
+    }
+    if (P_cat_r[3]) {
+      for (p in 1:P_cat[3]) {
+        log_mu_j += gamma_cat[r, p, X_cat3[n, p]];
+      }
+    }
+    if (P_ord_r[3]) {
+      for (p in 1:P_ord[3]) {
+        log_mu_j += gamma_ord_realised[r, p, X_ord3[n, p]];
+      }
+    }
+    if (P_exp) {
+      log_mu_j += delta_realised[i - i_sm1, j_ik[n]];
+    }
+    if (J_r) {
+      log_mu_j += kappa[r, j_ik[n]];
+    }
+    int g_r = P_r[3] ? r : 1, o_r = OD_r ? r : 1;
+    for (s in 1:S) {
+      log_lik_y[ikk, s] = NB ?
+        neg_binomial_2_log_glm_lpmf(y[n, s] | X3[n], log_mu_j[:, s], 
+          gamma[g_r, :, s], phi[o_r, s])
+        : GP ? geometric_poisson_log_lpmf(y[n, s] | log_mu_j[:, s], theta[o_r, s])
+          : poisson_log_glm_lpmf(y[n, s] | X3[n], log_mu_j[:, s], gamma[g_r, :, s]);
+
+    }
+    j += J_ikk;
+    jj += J_ikk;
+  }
+  
+  row_vector[S] logit_psi, log_psi;
+  matrix[2, S] log_q, Omega;
+  matrix[2, 2] log_P;
+  real log_lik = 0.;
+  int ik = ik_s - 1, ikk = 0, ikmi = ik - i_sm1;
+  for (i in sites) {
+    ik += 1;
+    ikk += 1;
+    logit_psi = dyn ? alpha_bar[1] + lambda[1] .* eta[ikk] : eta[ikk];
+    log_psi = log_inv_logit(logit_psi);
+    for (s in 1:S) {
+      Omega[1, s] = Q[ik, s] ? negative_infinity() : log_psi[s] - logit_psi[s];
+    }
+    Omega[2] = log_psi + log_lik_y[ikk];
+    for (k in 2:K_i[i]) {
+      int ikm1 = ik;
+      ik += 1;
+      ikk += 1;
+      ikmi += 1;
+      log_q[1] = alpha_bar[2] + lambda[2] .* eta[ikk];
+      log_q[2] = alpha_bar[3] - lambda[3] .* eta[ikk];
+      for (s in 1:S) {
+        log_P = log_matrix_exp(log_q[:, s], tau[ikmi]);
+        Omega[:, s] = Q[ik, s] ?
+          [ negative_infinity(), 
+            Q[ikm1, s] ? Omega[2, s] + log_P[2, 2]
+              : log_sum_exp(Omega[:, s] + log_P[:, 2]) ]'
+            : Q[ikm1, s] ? Omega[2, s] + log_P[2]'
+              : log_prod_exp(log_P', Omega[:, s]);
+      }
+      Omega[2] += log_lik_y[ikk];
+    }
+    for (s in 1:S) {
+      log_lik += Q[ik, s] ? Omega[2, s] : log_sum_exp(Omega[:, s]);
+    }
+  }
+  return log_lik;
+}
+
+/**
+ * Partial sum function summing over regions. Identical to model block except
+ * for random site effects and distributed lag effects, which are incremented 
+ * here.
+ *
+ * @param regions         Partial slice of regions [R]
+ * @param start           Start of slice
+ * @param end             End of slice
+ * @param XY              Site UTMs (km) [I, 2]
+ * @param I_r             Number of sites per regions [R]
+ * @param kernel          GP kernels
+ * @param psi_iota_bar_u  Occupancy mean free site effects [I - R]
+ * @param psi_iota_s_t    Occupancy species scales [S]
+ * @param psi_iota_s_u    Occupancy species free site effects [I - R, S - 1]
+ * @param psi_iota_ell    Length scales of occupancy site effects
+ * @param iota_bar_u      Detection mean free site effects [I - R]
+ * @param iota_s_t        Detection species scales [S]
+ * @param iota_s_u        Detection species free site effects [I - R, S - 1]
+ * @param iota_ell        Length scales of detection site effects
+ *
+ * @return log_lik   Joint log likelihood across partial sites and species
+ */
+real partial_regions_countr_lpmf(data array[] int regions, data int start, 
+  data int end, data array[] int I_r, data array[] vector XY, 
+  data array[,] int y, data array[,] int Q, data vector tau, 
+  data vector log_Delta, data array[] int K_i, data array[] int J_ik, 
+  data array[] int i_k, data array[] int k_i, data array[] int j_ik, 
+  data array[] int region, data array[] int P, data array[] int P_r, 
+  data array[] int P_cat, data array[] int P_cat_r, data array[] int P_ord, 
+  data array[] int P_ord_r, data array[] int random, data array[] int kernel, 
+  data matrix X1, data array[,] int X_cat1, data array[,] int X_ord1, 
+  data matrix X2, data array[,] int X_cat2, data array[,] int X_ord2, 
+  data matrix X3, data array[,] int X_cat3, data array[,] int X_ord3,
+  data array[] int I2_p, data array[] int i2_p, data array[] int E_p, 
+  data array[] int I2_e, data array[] int i2_e, data array[] int I_e,
+  data array[] int i_e, data array[,] int e_f_l, data array[] int E_spatial, 
+  data matrix dist, data matrix X_exp, vector alpha_bar, array[] matrix alpha, 
+  matrix lambda, array[] matrix psi_beta, array[,] matrix psi_beta_cat, 
+  array[,] matrix psi_beta_ord_realised, array[] matrix beta, 
+  array[,] matrix beta_cat, array[,] matrix beta_ord_realised, 
+  array[] matrix gamma, array[,] matrix gamma_cat, 
+  array[,] matrix gamma_ord_realised, array[] matrix delta_g, matrix tau_spat, 
+  vector psi_iota_bar_u_t, vector psi_iota_s_t, matrix psi_iota_s_U, 
+  vector psi_iota_ell, array[] matrix psi_nu, vector iota_bar_u_t, 
+  vector iota_s_t, matrix iota_s_U, vector iota_ell, array[] matrix nu, 
+  array[] matrix kappa, matrix epsilon, matrix phi, matrix theta) {
+  int R = size(regions), I = sum(I_r[regions]), ImR = I - R, 
+      I_max = max(I_r[regions]) - 1, i_sm1 = sum(I_r[:start - 1]), 
+      i_ep1 = sum(I_r[:end]) + 1, ik_s = sum(K_i[:i_sm1]) + 1, 
+      ik_e = sum(K_i[:i_ep1 - 1]), IK = ik_e - ik_s + 1, 
+      j_s = sum(J_ik[:ik_s - 1]) + 1, j_e = sum(J_ik[:ik_e]), N = j_e - j_s + 1, 
+      J = max(j_ik), S = size(y[1]), OLRE = rows(epsilon), NB = cols(phi),
+      GP = cols(theta), dyn = rows(lambda) > 0, A_r = rows(alpha[1]) > 1, 
+      J_r = size(kappa) > 1, 
+      OD_r = NB ? rows(phi) > 1 : GP ? rows(theta) > 1 : 0;
+  array[2] int K_r = {size(psi_nu) > 1, size(nu) > 1};
+
+  // site effects
+  matrix[random[1] * I, S] psi_iota;
+  matrix[random[3] * I, S] iota;
+  array[I] int sites = linspaced_int_array(I, i_sm1 + 1, sum(I_r[:end]));
+  array[ImR] int u = linspaced_int_array(
+    ImR, sites[1] - start + 1, sites[I] - end); 
+  if (random[1]) {
+    array[(kernel[1] > 0) * R] matrix[I_max, I_max] psi_iota_L;
+    if (kernel[1]) {
+      psi_iota_L = site_kernels(I_r[regions], XY[sites], kernel[1], 
+        psi_iota_ell[1]);
+    }
+    psi_iota = site_effects(I_r[regions], psi_iota_L, psi_iota_bar_u_t[u], 
+      psi_iota_s_t, psi_iota_s_U[u]).3;
+  }
+  if (random[3]) {
+    array[(kernel[3] > 0) * R] matrix[I_max, I_max] iota_L;
+    if (kernel[3]) {
+      iota_L = site_kernels(I_r[regions], XY[sites], kernel[3], iota_ell[1]);
+    }
+    iota = site_effects(I_r[regions], iota_L, iota_bar_u_t[u], iota_s_t, 
+      iota_s_U[u]).3;
+  }
+
+  // DLM effects
+  int P_exp = size(I2_p), I2 = cols(dist);
+  array[P_exp && sum(E_spatial) ? I : 0] matrix[S, I2] h;
+  array[P_exp ? I : 0] matrix[J, S] delta_realised = rep_array(rep_matrix(
+    0, J, S), P_exp ? I : 0);
+  if (P_exp) {
+    int i2p_idx = 0, e_idx = 1, i2e_idx = 0, Ie_idx = 1, ie_idx = 0,
+        I_total = rows(dist);
+    for (p in 1:P_exp) {
+      int I_pp = I2_p[p];
+      if (E_spatial[p]) {
+        array[I_pp] int i2_pp = i2_p[i2p_idx + 1:i2p_idx + I_pp];
+        for (s in 1:S) {
+          matrix[I, I_pp] h_s = exp(-dist[sites, i2_pp] / tau_spat[s, p]);
+          for (i in 1:I) {
+            h[i, s, i2_pp] = h_s[i];
+          }
+        }
+      }
+      for (exposure in 1:E_p[p]) {
+        int f = e_f_l[e_idx, 1], l = e_f_l[e_idx, 2], I2_ee = I2_e[e_idx];
+        array[I2_ee] int i2_ee = i2_e[i2e_idx + 1:i2e_idx + I2_ee];
+        if (E_spatial[p]) {
+          for (i in 1:i_sm1) {
+            ie_idx += I_e[Ie_idx];
+            Ie_idx += 1;
+          }
+          for (i in 1:I) {
+            int I_ee = I_e[Ie_idx];
+            if (I_ee) {
+              array[I_ee] int i_ee = i_e[ie_idx + 1:ie_idx + I_ee];
+              delta_realised[i, f:l] += diag_post_multiply(
+                delta_g[e_idx, f:l], h[i, :, i_ee] * X_exp[i_ee, e_idx]);
+            }
+            Ie_idx += 1;
+            ie_idx += I_ee;
+          }
+          for (i in i_ep1:I_total) {
+            ie_idx += I_e[Ie_idx];
+            Ie_idx += 1;
+          }
+        } else {
+          matrix[l - f + 1, S] delta_g_X = delta_g[e_idx, f:l] * 
+            X_exp[i2_ee[1], e_idx];
+          for (i in 1:I) {
+            delta_realised[i, f:l] += delta_g_X;
+          }
+        }
+        e_idx += 1;
+        i2e_idx += I2_ee;
+      }
+      i2p_idx += I_pp;
+    }
+  }
+  
+  // as model block
+  matrix[IK, S] eta = A_r ? alpha[1, region[i_k[ik_s:ik_e]]] 
+    : rep_matrix(alpha[1, 1], IK);
+  if (P[1] && !P_r[1]) {
+    eta += X1[ik_s:ik_e] * psi_beta[1];
+  }
+  if (P_cat[1] && !P_cat_r[1]) {
+    for (p in 1:P_cat[1]) {
+      eta += psi_beta_cat[1, p, X_cat1[ik_s:ik_e, p]];
+    }
+  }
+  if (P_ord[1] && !P_ord_r[1]) {
+    for (p in 1:P_ord[1]) {
+      eta += psi_beta_ord_realised[1, p, X_ord1[ik_s:ik_e, p]];
+    }
+  }
+  if (random[2] && !K_r[1]) {
+    eta += psi_nu[1, k_i[ik_s:ik_e]];
+  }
+
+  matrix[IK, S] log_mu_ik = A_r ? alpha[2, region[i_k[ik_s:ik_e]]]
+    : rep_matrix(alpha[2, 1], IK), log_lik_y;
+  if (P[2] && !P_r[2]) {
+    log_mu_ik += X2[ik_s:ik_e] * beta[1];
+  }
+  if (P_cat[2] && !P_cat_r[2]) {
+    for (p in 1:P_cat[2]) {
+      log_mu_ik += beta_cat[1, p, X_cat2[ik_s:ik_e, p]];
+    }
+  }
+  if (P_ord[2] && !P_ord_r[2]) {
+    for (p in 1:P_ord[2]) {
+      log_mu_ik += beta_ord_realised[1, p, X_ord2[ik_s:ik_e, p]];
+    }
+  }
+  if (random[4] && !K_r[2]) {
+    log_mu_ik += nu[1, k_i[ik_s:ik_e]];
+  }
+  
+  matrix[N, S] log_mu;
+  log_mu = rep_matrix(log_Delta[j_s:j_e], S);
+  if (GP && P[3] && !P_r[3]) {
+    log_mu += X3[j_s:j_e] * gamma[1];
+  }
+  if (P_cat[3] && !P_cat_r[3]) {
+    for (p in 1:P_cat[3]) {
+      log_mu += gamma_cat[1, p, X_cat3[j_s:j_e, p]];
+    }
+  }
+  if (P_ord[3] && !P_ord_r[3]) {
+    for (p in 1:P_ord[3]) {
+      log_mu += gamma_ord_realised[1, p, X_ord3[j_s:j_e, p]];
+    }
+  }
+  if (random[5] && !J_r) {
+    log_mu += kappa[1, j_ik[j_s:j_e]];
+  }
+  if (OLRE) {
+    log_mu += epsilon[j_s:j_e];
+  }
+  
+  int j = j_s - 1, jj = 0;
+  for (ik in ik_s:ik_e) {
+    int ikk = ik - ik_s + 1, i = i_k[ik], r = region[i], k = k_i[ik], 
+      J_ikk = J_ik[ik];
+    if (P_r[1]) {
+      eta[ikk] += X1[ik] * psi_beta[r];
+    }
+    if (P_cat_r[1]) {
+      for (p in 1:P_cat[1]) {
+        eta[ikk] += psi_beta_cat[r, p, X_cat1[ik, p]];
+      }
+    }
+    if (P_ord_r[1]) {
+      for (p in 1:P_ord[1]) {
+        eta[ikk] += psi_beta_ord_realised[r, p, X_ord1[ik, p]];
+      }
+    }
+    if (random[1]) {
+      eta[ikk] += psi_iota[i - i_sm1];
+    }
+    if (K_r[1]) {
+      eta[ikk] += psi_nu[r, k];
+    }
+    if (P_r[2]) {
+      log_mu_ik[ikk] += X2[ik] * beta[r];
+    }
+    if (P_cat_r[2]) {
+      for (p in 1:P_cat[2]) {
+        log_mu_ik[ikk] += beta_cat[r, p, X_cat2[ik, p]];
+      }
+    }
+    if (P_ord_r[2]) {
+      for (p in 1:P_ord[2]) {
+        log_mu_ik[ikk] += beta_ord_realised[r, p, X_ord2[ik, p]];
+      }
+    }
+    if (random[3]) {
+      log_mu_ik[ikk] += iota[i - i_sm1];
+    }
+    if (K_r[2]) {
+      log_mu_ik[ikk] += nu[r, k];
+    }
+
+    array[J_ikk] int n = linspaced_int_array(J_ikk, j + 1, j + J_ikk);
+    matrix[J_ikk, S] log_mu_j = rep_matrix(log_mu_ik[ikk], J_ikk) + 
+      log_mu[jj + 1:jj + J_ikk];
+    if (GP && P_r[3]) {
+      log_mu_j += X3[n] * gamma[r];
+    }
+    if (P_cat_r[3]) {
+      for (p in 1:P_cat[3]) {
+        log_mu_j += gamma_cat[r, p, X_cat3[n, p]];
+      }
+    }
+    if (P_ord_r[3]) {
+      for (p in 1:P_ord[3]) {
+        log_mu_j += gamma_ord_realised[r, p, X_ord3[n, p]];
+      }
+    }
+    if (P_exp) {
+      log_mu_j += delta_realised[i - i_sm1, j_ik[n]];
+    }
+    if (J_r) {
+      log_mu_j += kappa[r, j_ik[n]];
+    }
+    int g_r = P_r[3] ? r : 1, o_r = OD_r ? r : 1;
+    for (s in 1:S) {
+      log_lik_y[ikk, s] = NB ?
+        neg_binomial_2_log_glm_lpmf(y[n, s] | X3[n], log_mu_j[:, s], 
+          gamma[g_r, :, s], phi[o_r, s])
+        : GP ? geometric_poisson_log_lpmf(y[n, s] | log_mu_j[:, s], 
+            theta[o_r, s])
+          : poisson_log_glm_lpmf(y[n, s] | X3[n], log_mu_j[:, s], 
+              gamma[g_r, :, s]);
+
+    }
+    j += J_ikk;
+    jj += J_ikk;
+  }
+  
+  row_vector[S] logit_psi, log_psi;
+  matrix[2, S] log_q, Omega;
+  matrix[2, 2] log_P;
+  real log_lik = 0.;
+  int ik = ik_s - 1, ikk = 0, ikmi = ik - i_sm1;
+  for (i in sites) {
+    ik += 1;
+    ikk += 1;
+    logit_psi = dyn ? alpha_bar[1] + lambda[1] .* eta[ikk] : eta[ikk];
+    log_psi = log_inv_logit(logit_psi);
+    for (s in 1:S) {
+      Omega[1, s] = Q[ik, s] ? negative_infinity() : log_psi[s] - logit_psi[s];
+    }
+    Omega[2] = log_psi + log_lik_y[ikk];
+    for (k in 2:K_i[i]) {
+      int ikm1 = ik;
+      ik += 1;
+      ikk += 1;
+      ikmi += 1;
+      log_q[1] = alpha_bar[2] + lambda[2] .* eta[ikk];
+      log_q[2] = alpha_bar[3] - lambda[3] .* eta[ikk];
+      for (s in 1:S) {
+        log_P = log_matrix_exp(log_q[:, s], tau[ikmi]);
+        Omega[:, s] = Q[ik, s] ?
+          [ negative_infinity(), 
+            Q[ikm1, s] ? Omega[2, s] + log_P[2, 2]
+              : log_sum_exp(Omega[:, s] + log_P[:, 2]) ]'
+            : Q[ikm1, s] ? Omega[2, s] + log_P[2]'
+              : log_prod_exp(log_P', Omega[:, s]);
+      }
+      Omega[2] += log_lik_y[ikk];
+    }
+    for (s in 1:S) {
+      log_lik += Q[ik, s] ? Omega[2, s] : log_sum_exp(Omega[:, s]);
+    }
+  }
+  return log_lik;
+}

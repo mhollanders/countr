@@ -1,0 +1,9 @@
+# .Rbuildignore
+^\.Rproj$
+^\.Rproj\.user$
+^\.Rhistory$
+^\.RData$
+^\.DS_Store$
+^man/figures/._.*$
+^_pkgdown\.yml$
+^\.claude$

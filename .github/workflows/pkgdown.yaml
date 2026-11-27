@@ -1,0 +1,59 @@
+# Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
+# The job 'pkgdown' builds and deploys the pkgdown site to GitHub Pages.
+#
+# To use this workflow, ensure your DESCRIPTION has:
+#   URL: https://mhollanders.github.io/countr/
+#   BugReports: https://github.com/mhollanders/countr/issues
+#
+# The site must be built with the `preview` option to detect unused files.
+# Pages are deployed from the `gh-pages` branch.
+
+name: pkgdown
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "man/**"
+      - "R/**"
+      - "vignettes/**"
+      - "DESCRIPTION"
+      - "_pkgdown.yml"
+      - ".github/workflows/pkgdown.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  pkgdown:
+    runs-on: ubuntu-latest
+    # Only deploy from the default branch
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::pkgdown, any::rcmdcheck
+          needs: website
+
+      - name: Build pkgdown site
+        run: pkgdown::build_site(new_process = FALSE)
+        shell: Rscript {0}
+
+      - uses: actions/deploy-pages@v4

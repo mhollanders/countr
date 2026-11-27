@@ -1,0 +1,165 @@
+---
+title: Marginal predictions
+vignette: >
+  %\VignetteIndexEntry{Marginal predictions}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+execute:
+  eval: false
+---
+
+```{r}
+#| label: setup
+#| include: false
+
+library(countr)
+```
+
+The plotting functions `plot_sites()`, `plot_surveys()`, and `plot_seasons()`
+summarise posterior predictions at different levels of the fitted data.
+Producing marginal predictions is often more useful than interpreting individual
+model parameters. Each function returns a `ggplot`, and the posterior
+predictions used to construct it are available in `p$data`, with a column for
+all constituent components (e.g., fixed effects and random site effects).
+
+Here, *marginal* means averaged over sites, surveys, or observations in the
+fitted data. These functions do not integrate random effects out of their
+distributions. The distinction between averaging over units and excluding model
+components is important for interpreting the predictions. Predictions are cached
+the first time a prediction function is called, but predictions can be
+memory-intensive; `ndraws` subsamples the posterior draws.
+
+## Three levels of aggregation
+
+  | Function         | Prediction                                                          | Aggregation                                                                                            |
+  | ---              | ---                                                                 | ---                                                                                                    |
+  | `plot_sites()`   | Detection rate for each site, season, and species                   | Averages the detection linear predictor over surveys, including survey-level components                |
+  | `plot_surveys()` | Detection rate for each survey, season, and species                 | Averages the detection linear predictor over sites, optionally within regions                          |
+  | `plot_seasons()` | Detection rate or occupancy probability for each season and species | Averages the relevant linear predictor over all observations in each season, optionally within regions |
+
+All detection predictions exclude the sampling-effort offset and therefore
+represent rates per full survey. They are not multiplied by the latent occupancy
+state: the detection submodel describes the detection rate where a species is
+present, including sites that were not estimated to be occupied.
+
+## Averaging on the link scale
+
+Aggregation is performed separately within each posterior draw, on the log scale
+for detection and the logit scale for occupancy. Back-transformation, when
+requested, happens afterwards.
+
+Consequently, a back-transformed detection prediction is based on
+$\exp\left( \operatorname{mean}\left( \log \mu \right) \right)$, not
+$\operatorname{mean}\left( \exp\left( \log \mu \right) \right)$. For a set of
+positive detection rates, the former is their geometric mean rather than their
+arithmetic mean. Likewise, `plot_seasons(submodel = "occupancy")` returns the
+inverse logit of mean occupancy log-odds, not the mean of the site-specific
+occupancy probabilities.
+
+Use `back_transform = FALSE` to display predictions directly on the link scale.
+This argument has no effect when intercepts are excluded with
+`include = list(intercepts = FALSE)`; in that case, the functions retain the
+link scale so that the remaining additive components can be interpreted.
+
+## Choosing model components
+
+By default, predictions contain the complete linear predictor. The named
+`include` list can exclude intercepts, fixed predictors, exposures, random
+effects, or observation-level random effects (OLREs), where present in the
+model. For example:
+
+```{r}
+#| label: reference-prediction
+
+p <- plot_sites(
+  fit,
+  map = FALSE,
+  include = list(site = FALSE, survey = FALSE, OLRE = FALSE)
+)
+```
+
+This sets the random site, random survey, and OLRE contributions to zero. It is
+a reference prediction for those effects fixed at zero, not a prediction
+integrated over their random-effect distributions. Site and survey predictor
+effects remain included; use `include = list(predictors = FALSE)` to exclude
+those as well.
+
+For occupancy predictions from `plot_seasons()`, the available components are
+`intercepts`, `predictors`, `site`, and `season`. Detection predictions also
+support `exposures`, `survey`, and `OLRE`.
+
+## Sites
+
+`plot_sites()` averages log detection rates over surveys within each site,
+season, and species. Survey-level predictors, exposure effects, and random
+survey effects therefore contribute to the default prediction.
+
+```{r}
+#| label: sites
+
+p_sites <- plot_sites(fit, map = FALSE)
+p_sites
+```
+
+The returned data (`p_sites$data`) contain the latent occupancy state `z` and an
+`occupied` indicator, defined by whether the posterior median of `z` equals one.
+Occupancy changes how sites are displayed but does not alter `log_mu`. On maps,
+sites estimated to be unoccupied are shown as crosses; in interval plots, their
+displayed rates are set to zero. Unoccupied sites are not removed from the
+underlying data.
+
+Use `map = TRUE` to display posterior median detection rates at sites with
+coordinates, or `map = FALSE` for posterior intervals.
+
+## Surveys
+
+`plot_surveys()` averages log detection rates over all sites within each survey,
+season, and species. Use `by_region = TRUE` to average within regions instead of
+across them.
+
+```{r}
+#| label: surveys
+
+p_surveys <- plot_surveys(fit, geom = "lineribbon")
+p_surveys
+```
+
+Setting `raw = TRUE` adds observed, offset-weighted detection rates. These raw
+values are averaged only across site-seasons with at least one detection, so
+they are conditional on naive observed occupancy and are not directly equivalent
+to the model-based predictions, which average over all sites.
+
+## Seasons
+
+`plot_seasons()` provides seasonal detection or occupancy predictions:
+
+```{r}
+#| label: seasons
+
+p_detection <- plot_seasons(fit, submodel = "detection")
+p_occupancy <- plot_seasons(fit, submodel = "occupancy")
+```
+
+Detection predictions include survey-level components by default. Both submodels
+average over all observations in each season, occupied or not. Seasonal
+predictions are unavailable for single-season models, and occupancy predictions
+are not implemented for dynamic occupancy models.
+
+## Retrieving the predictions
+
+The tibble stored in `p$data` contains the identifying variables, the retained
+linear-predictor components, and the total linear predictor. Distributional
+columns are `posterior::rvar` objects, preserving posterior uncertainty for
+further summaries or custom plots.
+
+```{r}
+#| label: prediction-data
+
+p <- plot_surveys(fit)
+p$data
+```
+
+For `plot_sites()` and `plot_surveys()`, `log_mu` remains on the log scale even
+when the plot displays back-transformed rates. For `plot_seasons()`, the `pred`
+column contains the plotted values and is back-transformed when
+`back_transform = TRUE`.

@@ -1,0 +1,283 @@
+/**
+ * Produce mean and species-specific offsets for continuous predictors, and
+ * mean and species-specific offsets for region-level coefficients.
+
+ * @param r_idx  Indices of region-specific predictors [P_r]
+ * @param nc     Indicator for non-centered parameterisation
+ * @param tau    Coefficient scales (P + P_r) * (1 + MS)
+ * @param r_O_L  Region correlations (lower cholesky) [R - 1]
+ * @param bar_z  Mean z-scores [P]
+ * @param s_u    Species correlated free z-scores [S - 1, P]
+ * @param r_u    Region free z-scores [R - 1, P_r]
+ * @param rs_u   Species/region free z-cores [P_r * (R - 1), S - 1]
+ *
+ * @return beta_bar  Mean coefficients [P]
+ * @return beta_s    Species coefficients [P, S]
+ * @return beta_r    Region coefficients [R, P_r]
+ * @return beta_rs   Species-region offsets [P_r, R, S]
+ * @return beta      Coefficients [R, P, S]
+ */
+tuple(vector, matrix, matrix, array[] matrix, array[] matrix)
+  coef_cont(data array[] int r_idx, data int nc, vector tau, matrix r_O_L, 
+    vector bar_z, matrix s_u, matrix r_u, matrix rs_u) {
+  int P = size(bar_z), P_r = size(r_idx), Sm1 = rows(s_u), S = Sm1 + 1, 
+    MS = S > 1, Rm1 = cols(r_u), R = Rm1 + 1;
+  vector[P] beta_bar = bar_z;
+  if (nc) {
+    beta_bar .*= tau[:P];
+  }
+  matrix[P, MS * S] beta_s;
+  array[P_r ? R : 1] matrix[P, S] beta;
+  int idx = P;
+  if (MS) {
+    for (p in 1:P) {
+      beta_s[p] = sum_to_zero_constrain(s_u[:, p])';
+    }
+    if (nc) {
+      beta_s = diag_pre_multiply(tau[idx + 1:idx + P], beta_s);
+    }
+    beta = rep_array(rep_matrix(beta_bar, S) + beta_s, P_r ? R : 1);
+    idx += P;
+  } else {
+    beta[:, :, 1] = rep_array(beta_bar, P_r ? R : 1);
+  }
+  matrix[R, P_r] beta_r;
+  array[P_r * MS] matrix[R, S] beta_rs;
+  if (P_r) {
+    matrix[Rm1, P_r] L_r = r_O_L * r_u;
+    for (p in 1:P_r) {
+      beta_r[:, p] = sum_to_zero_constrain(L_r[:, p]);
+    }
+    if (nc) {
+      beta_r = diag_pre_multiply(tau[idx + 1:idx + P_r], beta_r);
+    }
+    idx += P_r;
+    if (MS) {
+      int u_idx = 0;
+      for (p in 1:P_r) {
+        beta_rs[p] = sum_to_zero_constrain(r_O_L * rs_u[u_idx + 1:u_idx + Rm1]);
+        if (nc) {
+          beta_rs[p] *= tau[idx + p];
+        }
+        u_idx += Rm1;
+      }
+    }
+    for (r in 1:R) {
+      if (MS) {
+        beta[r, r_idx] += rep_matrix(beta_r[r]', S) + to_matrix(beta_rs[:, r]);
+      } else {
+        beta[r, r_idx, 1] += beta_r[r]';
+      }
+    }
+  }
+  return (beta_bar, beta_s, beta_r, beta_rs, beta);
+}
+
+/**
+ * Produce mean and species-specific offsets for categorical predictors, and
+ * mean and species-specific offsets for region-level coefficients.
+ *
+ * @param C      Number of category levels per predictor [P]
+ * @param r_idx  Indices of region-specific predictors [P_r]
+ * @param nc     Indicator for non-centered parameterisation
+ * @param tau    Coefficient scales (P + P_r) * (1 + MS)
+ * @param r_O_L  Region correlations (lower cholesky) [R - 1]
+ * @param bar_u  Mean free z-scores [P * (C - 1)]
+ * @param s_u    Species correlated free z-scores [P * (C - 1), S - 1]
+ * @param r_u    Region free z-scores [P_r * (C - 1), R - 1]]
+ * @param rs_u   Species/region free z-cores [(sum(C) - P_r) * (R - 1), S - 1]
+ *
+ * @return beta_bar  Mean coefficients [C, P]
+ * @return beta_s    Species coefficients [P, C, S]
+ * @return beta_r    Region coefficients [P, C, R]
+ * @return beta_rs   Region-species coefficients [P, C, R, S]
+ * @return beta      Coefficients [R, P, C, S]]
+ */
+tuple(matrix, array[] matrix, array[] matrix, array[,] matrix, array[,] matrix)
+  coef_cat(data array[] int C, data array[] int r_idx, data int nc, vector tau, 
+    matrix r_O_L, vector bar_u, matrix s_u, matrix r_u, matrix rs_u) {
+  int P = size(C), C_max = max(C), P_r = size(r_idx), Sm1 = cols(s_u), 
+    S = Sm1 + 1, MS = S > 1, Rm1 = cols(r_u), R = Rm1 + 1, u_idx = 0;
+  matrix[C_max, P] beta_bar = rep_matrix(0, C_max, P);
+  array[P] matrix[C_max, MS * S] beta_s = rep_array(rep_matrix(
+    0, C_max, MS * S), P);
+  vector[P] c_scale;
+  for (p in 1:P) {
+    int C_p = C[p], Cm1 = C_p - 1;
+    c_scale[p] = sqrt(C_p * inv(Cm1));
+    array[Cm1] int u = linspaced_int_array(Cm1, u_idx + 1, u_idx + Cm1);
+    beta_bar[:C_p, p] = c_scale[p] * sum_to_zero_constrain(bar_u[u]);
+    if (nc) {
+      beta_bar[:C_p, p] *= tau[p];
+    }
+    if (MS) {
+      beta_s[p, :C_p] = c_scale[p] * sum_to_zero_constrain(s_u[u]);
+      if (nc) {
+        beta_s[p, :C_p] *= tau[P + p];
+      }
+    }
+    u_idx += Cm1;
+  }
+  array[P_r] matrix[C_max, R] beta_r = rep_array(rep_matrix(0, C_max, R), P_r);
+  array[P_r, C_max] matrix[R, S] beta_rs = rep_array(
+    rep_matrix(0, R, S), P_r, C_max);
+  if (P_r) {
+    u_idx = 0;
+    int tau_idx = (1 + MS) * P, c_idx = 0;
+    for (p in 1:P_r) {
+      int pp = r_idx[p], C_p = C[pp], Cm1 = C_p - 1;
+      array[Cm1] int u = linspaced_int_array(Cm1, u_idx + 1, u_idx + Cm1);
+      beta_r[p, :C_p] = c_scale[pp] * sum_to_zero_constrain(r_u[u] * r_O_L');
+      if (nc) {
+        beta_r[p, :C_p] *= tau[tau_idx + p];
+      }
+      if (MS) {
+        for (c in 1:Cm1) {
+          beta_rs[p, c] = sum_to_zero_constrain(
+            r_O_L * rs_u[c_idx + 1:c_idx + Rm1]);
+          if (nc) {
+            beta_rs[p, c] *= tau[tau_idx + P_r + p];
+          }
+          c_idx += Rm1;
+        }
+        for (s in 1:S) {
+          for (r in 1:R) {
+            beta_rs[p, :C_p, r, s] = to_array_1d(
+              c_scale[pp] * sum_to_zero_constrain(
+                to_vector(beta_rs[p, :Cm1, r, s])));
+          }
+        }
+      }
+      u_idx += Cm1;
+    }
+  }
+  array[P_r ? R : 1, P] matrix[C_max, S] beta = rep_array(
+    rep_matrix(0, C_max, S), P_r ? R : 1, P);
+  for (p in 1:P) {
+    int C_p = C[p];
+    if (MS) {
+      beta[:, p, :C_p] = rep_array(
+        rep_matrix(beta_bar[:C_p, p], S) + beta_s[p, :C_p], P_r ? R : 1);
+    } else {
+      beta[:, p, :C_p, 1] = rep_array(beta_bar[:C_p, p], P_r ? R : 1);
+    }
+  }
+  for (p in 1:P_r) {
+    int pp = r_idx[p], C_p = C[pp];
+    for (r in 1:R) {
+      if (MS) {
+        beta[r, pp, :C_p] += rep_matrix(beta_r[p, :C_p, r], S) + 
+          to_matrix(beta_rs[p, :C_p, r]);
+      } else {
+        beta[r, pp, :C_p, 1] += beta_r[p, :C_p, r];
+      }
+    }
+  }
+  return (beta_bar, beta_s, beta_r, beta_rs, beta);
+}
+
+/**
+ * Produce simplex for ordinal categories and produce realised coefficients,
+ * the product of each coefficient with the cumulative sums of the category
+ * simplexes. By zero-padding the first row with 0s, it allows for efficient 
+ * indexing.
+ *
+ * @param O     Number of category levels per predictor [P]
+ * @param c_u   Free simplex partitions to simplex constrain [P * (O - 2)]
+ * @param beta  Coefficients from coef_cont().5 [R, P, O, S]
+ *
+ * @return simp_cs   Cumulative sum of simplex partitions [O, P]
+ * @return realised  Realised coefficients per category [R, P, O_max, S]
+ */
+tuple(matrix, array[,] matrix) 
+  simp_ord_jacobian(data array[] int O, vector c_u, array[] matrix beta) {
+  int P = size(O), O_max = max(O), R = size(beta), S = cols(beta[1]), idx = 0;
+  matrix[O_max - 1, P] simp_cs;
+  array[R, P] matrix[O_max, S] realised = rep_array(
+    rep_matrix(0, O_max, S), R, P);
+  for (p in 1:P) {
+    int O_p = O[p], Om1 = O_p - 1, Om2 = O_p - 2;
+    simp_cs[:Om1, p] = cumulative_sum(simplex_jacobian(c_u[idx + 1:idx + Om2]));
+    for (r in 1:R) {
+      realised[r, p, 2:] = simp_cs[:Om1, p] * beta[r, p];
+    }
+    idx += Om2;
+  }
+  return (simp_cs, realised);
+} 
+
+/**
+ * Produce unconditional mean and species-specific coefficients for joint
+ * continuous, categorical, and ordinal predictors, without region effects.
+ *
+ * Categorical predictors must use treatment-to-last-category contrasts in the
+ * augmented design. Ordinal predictors use their numeric scores. Corrections
+ * for the final categorical level are constrained to preserve zero sums.
+ *
+ * @param X_plus       Pseudo-inverse of joint augmented design [P_aug, I]
+ * @param C            Number of category levels per categorical predictor
+ * @param beta_bar     Mean continuous coefficients [P]
+ * @param beta_s       Species continuous deviations [P, S]
+ * @param beta_cat_bar Mean categorical coefficients [C_max, P_cat]
+ * @param beta_cat_s   Species categorical deviations [P_cat, C_max, S]
+ * @param beta_ord_bar Mean ordinal coefficients [P_ord]
+ * @param beta_ord_s   Species ordinal deviations [P_ord, S]
+ * @param iota_bar     Mean site effects [I]
+ * @param iota_s       Species-specific site effects [I, S]
+ * @param iota         Realised site effects, used in single-species models [I, S]
+ *
+ * @return beta_bar2     Unconditional mean continuous coefficients
+ * @return beta_s2       Unconditional species continuous deviations
+ * @return beta_cat_bar2 Unconditional mean categorical coefficients
+ * @return beta_cat_s2   Unconditional species categorical deviations
+ * @return beta_ord_bar2 Unconditional mean ordinal coefficients
+ * @return beta_ord_s2   Unconditional species ordinal deviations
+ */
+tuple(vector, matrix, matrix, array[] matrix, vector, matrix)
+  uncondition(data matrix X_plus, data array[] int C, vector beta_bar,
+    matrix beta_s, matrix beta_cat_bar, array[] matrix beta_cat_s,
+    vector beta_ord_bar, matrix beta_ord_s, vector iota_bar, matrix iota_s,
+    matrix iota) {
+  int P = size(beta_bar), P_cat = size(C), P_ord = size(beta_ord_bar),
+      P_aug = rows(X_plus), MS = cols(beta_s) > 0, S = MS ? cols(beta_s) : 1;
+  vector[P_aug] correction_bar = X_plus * (MS ? iota_bar : iota[:, 1]);
+  matrix[P_aug, S] correction_s;
+  if (MS) {
+    correction_s = X_plus * iota_s;
+  }
+  vector[P] beta_bar2 = beta_bar + correction_bar[:P];
+  matrix[P, MS * S] beta_s2 = beta_s;
+  if (MS) {
+    beta_s2 += correction_s[:P];
+  }
+  int C_max = P_cat ? max(C) : 0;
+  matrix[C_max, P_cat] beta_cat_bar2 = beta_cat_bar;
+  array[MS * P_cat] matrix[C_max, S] beta_cat_s2 = beta_cat_s;
+  int idx = P;
+  for (p in 1:P_cat) {
+    int C_p = C[p], Cm1 = C_p - 1;
+    if (Cm1) {
+      vector[Cm1] correction_cat = correction_bar[idx + 1:idx + Cm1];
+      beta_cat_bar2[:Cm1, p] += correction_cat;
+      beta_cat_bar2[C_p, p] -= sum(correction_cat);
+      if (MS) {
+        matrix[Cm1, cols(beta_s)] correction_cat_s =
+          correction_s[idx + 1:idx + Cm1];
+        beta_cat_s2[p, :Cm1] += correction_cat_s;
+        beta_cat_s2[p, C_p] -= ones_row_vector(Cm1) * correction_cat_s;
+      }
+    }
+    idx += Cm1;
+  }
+  vector[P_ord] beta_ord_bar2 = beta_ord_bar;
+  matrix[P_ord, MS * S] beta_ord_s2 = beta_ord_s;
+  for (p in 1:P_ord) {
+    beta_ord_bar2[p] += correction_bar[idx + p];
+  }
+  if (MS) {
+    beta_ord_s2 += correction_s[idx + 1:idx + P_ord];
+  }
+  return (beta_bar2, beta_s2, beta_cat_bar2, beta_cat_s2, beta_ord_bar2,
+    beta_ord_s2);
+}
+

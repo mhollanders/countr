@@ -1,0 +1,589 @@
+---
+title: "countr: Bayesian (multispecies) occupancy models for Remote Sensors"
+author: "Matthijs Hollanders"
+format:
+  revealjs:
+    smaller: true
+    slide-number: true
+    incremental: true
+    standard-alone: true
+    embed-resources: true
+execute:
+  echo: true
+---
+
+## What makes RS data special?
+
+::: columns
+::::: column
+- Remote sensors (RS): camera traps, acoustic devices, etc.
+
+- Continuous deployments vs. discrete surveys
+
+- Ecological models are mostly based on the latter
+
+- What is occupancy?
+  - Whether or not a species occurs at a site
+
+- Occupancy is coarse; focus on detection rates?
+:::::
+::::: {.column .fragment}
+![](nrm.png)
+:::::
+:::
+
+## Why countr?
+
+::: columns
+::::: column
+- Several occupancy/abundance packages (ubms, flocker, unmarked...)
+
+- Most have a binary observation model
+  - $y := \mathbb{I} (y > 0)$
+  - Why? Detection/nondetection *collapses data before you even begin*
+
+- Existing methods do not (easily) accommodate relevant structure in data
+  - Repeated measures at the site and survey level
+  - "Two-way" random effects
+
+- One underlying model, many configurations
+:::::
+::::: {.column .fragment}
+![](countr.png)
+:::::
+:::
+
+## What's on offer?
+
+- Continuous/categorical/ordinal predictors
+  - Occupancy (site-level)
+  - Detection (site and site-by-survey level)
+- (Spatial) site effects
+- (Temporal) survey effects
+- Support for single or multiple species
+- Multiseason/dynamic occupancy for multiple deployments
+- "Region-level" estimation
+- *Exposures*: distributed lag models
+- Interspecific correlations
+- Principled priors, model checking, and more...
+
+## Why does this gap exist?
+
+- Ecological models have silently been separated into two categories
+  - Binary (detection/non-detection): occupancy
+  - Count (number of detections): abundance ($N$-mixture)
+
+- Detection rates confound abundance ($N$) and per-individual detectability
+  ($p$): $\mu = N \cdot p$
+  - $N = 100, p = 0.1, \mu = 10$
+  - $N = 50, p = 0.2, \mu = 10$
+
+- $N$-mixture models produces estimates of *true abundance*
+  - $N \sim \mathrm{Poisson} ( \lambda ), y \sim \mathrm{Binomial} (N, p)$
+  - Heavily reliant on assumptions
+  - Typically violated with remote sensors
+
+```{r}
+#| echo: false
+
+library(tidyverse)
+library(here)
+devtools::load_all()
+
+deployments <- read_rds(here("slides/deployments.rds")) |> relocate(season, .after = 6)
+deployments_ss <- deployments |> 
+  filter(season == "2024") |> 
+  select(-season) |> 
+  droplevels()
+observations <- read_rds(here("slides/observations.rds"))
+observations_ss <- observations |> 
+  filter(year(eventStart) == "2024")
+failures <- read_rds(here("slides/failures.rds"))
+site_predictors <- read_rds(here("slides/site_predictors.rds"))
+site_predictors_ss <- site_predictors |> 
+  filter(season == "2024") |> 
+  select(-season)
+survey_predictors <- read_rds(here("slides/survey_predictors.rds"))
+survey_predictors_ss <- survey_predictors |> 
+  filter(season == "2024") |> 
+  select(-season)
+exposures <- read_rds(here("slides/exposures.rds"))
+# fit <- read_rds("fit.rds")
+```
+
+## RS data
+
+::: nonincremental
+- RS data is firstly defined by *deployments*
+- countr uses CamtrapDB/WildObs standard
+- Automatically detect single vs. multiseason model
+
+```{r}
+deployments |> 
+  arrange(locationID)
+```
+:::
+
+## Ignored but not forgotten
+
+::: nonincremental
+- Sensors fail...
+- Pretending the RS is running when it isn't biases estimates, guaranteed
+
+```{r}
+failures
+```
+:::
+
+## Raw data: timestamps of species detections
+
+```{r}
+observations
+```
+
+## countr::make_data()
+
+::: columns
+::::: {.column .nonincremental}
+```{r}
+data <- make_data(
+  deployments_ss,
+  observations_ss, 
+  detection_site_predictors = site_predictors_ss,
+  survey_predictors = survey_predictors_ss,
+  survey_length = 3, window_minutes = 30
+)
+```
+
+- Deployments, observations, and failures
+- Survey length (aggregate counts)
+- Fixed observation windows (retain highest count)
+- Start a "day" at midnight or midday
+- Site- and survey-level predictors
+  - And how to aggregate
+:::::
+::::: column
+![](data-ss.png){width=100%}
+:::::
+:::
+
+## A closer look at deployments
+
+```{r}
+plot_deployments(data)
+```
+
+## Plot windowed data
+
+```{r}
+plot_observations(data)
+```
+
+## countr::countr()
+
+::: columns
+::::: {.column .nonincremental}
+```{r}
+#| eval: false
+
+fit <- countr(
+  data = data,
+  chains = 4, 
+  threads = 4,
+  ppc = "both",
+  show_exceptions = F,
+  iter_warmup = 200, iter_sampling = 200, refresh = 0
+)
+```
+
+```{r}
+#| echo: false
+
+fit <- read_rds(here("slides/fit-ss.rds"))
+```
+
+- Set priors
+- Modify random effects (site, survey, season)
+- Overdispersion? (Poisson, negative binomial, geometric Poisson, OLRE)
+- Variance decomposition
+- Posterior predictive checks
+- Return latent occupancy
+- Parallelisation
+:::::
+::::: column
+![](mod-ss.png){width=100%}
+:::::
+:::
+
+## countr::plot_intercepts()
+
+Plot species-level occupancy and detection intercepts
+
+```{r}
+p <- plot_intercepts(fit)
+p
+```
+
+## countr::plot_intercepts()
+
+::: nonincremental
+- Plotting functions are useful to extract model parameters
+- Avoids needing to know parameter names in Stan programs, e.g. `alpha[d,r,s]`
+:::
+
+```{r}
+# assess convergence etc.
+p$data |> 
+  mutate(posterior::summarise_draws(
+    intercept, 
+    posterior::default_convergence_measures())
+  )
+```
+
+## countr::plot_realised()
+
+Plot realised occupancy per species (proportion of sites occupied)
+
+```{r}
+plot_realised(fit)
+```
+
+## countr::plot_coefficients()
+
+Plot fixed effect coefficients
+
+```{r}
+plot_coefficients(fit, submodel = "detection", component = "site")
+```
+
+## countr::plot_coefficients()
+
+::: nonincremental
+- Recover *unconditional* coefficients by resorbing the spatial site effects
+- Alternatively, set `random = list(site = "none")`
+:::
+
+```{r}
+plot_coefficients(fit, submodel = "detection", component = "site", unconditional = TRUE)
+```
+
+## countr::plot_coefficients()
+
+This time for survey effects
+
+```{r}
+plot_coefficients(fit, component = "survey")
+```
+
+## countr::plot_sites()
+
+Plot realised occupancy with site-level detection rates
+
+```{r}
+plot_sites(fit, alpha = 0.8)
+```
+
+## countr::plot_surveys()
+
+Plot predicted temporal detection rates
+
+```{r}
+plot_surveys(fit, linewidth = 0.5)
+```
+
+## countr::plot_surveys()
+
+Subset to species and time frames
+
+```{r}
+plot_surveys(fit, 
+             species = c("Red Fox", "Cat"), 
+             surveys = attr(data, "surveys")$.survey[10:20],
+             linewidth = 0.5,
+             show.legend = F) + 
+  facet_wrap(~ species, ncol = 1)
+```
+
+## countr::plot_correlations()
+
+Plot interspecific correlations for different model components
+
+```{r}
+plot_correlations(fit, 
+                  point_interval = "median_qi", .width = 0.95,
+                  size = 0.5, linewidth = 0.5)
+```
+
+## countr::plot_partitions()
+
+::: columns
+::::: {.column .nonincremental}
+- countr uses global-local shrinkage priors
+- Principled prior to handle model complexity
+- Partitions the variance amongst all model components
+- Nice way to describe dominant model components
+:::::
+::::: column
+```{r}
+plot_partitions(fit)
+```
+:::::
+:::
+
+## Model checking
+
+Posterior predictive checks (PPC) compare the *predictive distribution* under
+the model to observed data
+
+```{r}
+pp_check(fit, level = "y", group = "species", style = "discrete") + 
+  scale_x_continuous(limits = c(0, 10))
+
+```
+
+## Model checking
+
+::: nonincremental
+- Leave-one-out cross-validation (PSIS-LOO) compares predictive performance
+  across models
+- High Pareto *k* warnings flag highly influential sites
+:::
+
+```{r}
+fit$loo("log_lik2")
+```
+
+## Single-species, multiple seasons
+
+::: columns
+::::: column
+```{r}
+data2 <- make_data(
+  deployments,
+  observations |> filter(scientificName == "Red Fox"), 
+  detection_site_predictors = site_predictors,
+  survey_predictors = survey_predictors,
+  survey_length = 7, window_minutes = 30
+)
+```
+:::::
+::::: {.column .fragment}
+![](data-ms.png){width=100%}
+:::::
+:::
+
+## Single-species, multiple seasons
+
+::: columns
+::::: column
+```{r}
+#| eval: false
+
+fit2 <- countr(
+  data = data2,
+  random = list(survey = gp(periodic = TRUE)),
+  chains = 4, 
+  threads = 4,
+  show_exceptions = F,
+  iter_warmup = 200, iter_sampling = 200, refresh = 0
+)
+```
+```{r}
+#| echo: false
+
+fit2 <- read_rds(here("slides/fit-ms.rds"))
+```
+:::::
+::::: column
+![](mod-ms.png){width=80%}
+:::::
+:::
+
+## Occupancy is estimated per season
+
+```{r}
+plot_realised(fit2)
+```
+
+## Seasonal differences
+
+```{r}
+patchwork::wrap_plots(
+  plot_seasons(fit2, submodel = "occupancy"),
+  plot_seasons(fit2, submodel = "detection"),
+  nrow = 1
+)
+```
+
+## Are detection rates periodic?
+
+```{r}
+plot_surveys(fit2, geom = "pointinterval", size = 0.5, linewidth = 0.5, .width = 0.95) + 
+  facet_null()
+
+# 2/3 of the GP variance is periodic component
+fit2$summary("K_phi")
+```
+
+## Two species, multiple regions
+
+```{r}
+#| echo: false
+
+data3 <- read_rds(here("slides/deployments-nrm.rds"))
+class(data3) <- "countr_data"
+```
+
+::: nonincremental
+- Sometimes multiple grids or arrays are deployed
+- Hierarchical inference across regions
+:::
+
+::: columns
+::::: column
+```{r}
+plot_deployments(data3)
+```
+:::::
+::::: column
+```{r}
+plot_observations(data3, by_region = TRUE)
+```
+:::::
+:::
+
+## Implementation in countr
+
+```{r}
+#| eval: false
+
+fit3 <- countr(
+  data = data3,
+  random = list(survey = gp(periodic = TRUE, species_length_scales = TRUE)),
+  region_params = list(survey = TRUE),
+  chains = 4, 
+  threads = 4,
+  show_exceptions = F, iter_warmup = 200, iter_sampling = 200
+)
+```
+
+```{r}
+#| echo: false
+
+fit3 <- read_rds(here("slides/fit3.rds"))
+```
+
+```{r}
+p <- plot_surveys(fit3, by_region = TRUE, size = 0.5, show.legend = F)
+```
+
+## New: predictors with delayed effects
+
+::: columns
+::::: {.column .nonincremental}
+- Remote sensors are ideally deployed over longer periods
+
+- Subject to *exposures*: predator management, interventions, etc.
+
+- May/should have lasting impact
+
+- Response could be delayed
+
+- Distributed lag models (DLMs) with gamma decay
+:::::
+::::: column
+![](../../dlm/manuscript/figs/example.png)
+:::::
+:::
+
+## Example: baiting invasive predators
+
+```{r}
+exposures |> 
+  filter(exposureType == "baiting") |> 
+  ggplot(aes(longitude, latitude)) + 
+  facet_wrap(~ year(date)) + 
+  geom_point(alpha = 0.1) + 
+  geom_point(data = distinct(deployments, locationID, .keep_all = TRUE), 
+             colour = "red4", alpha = 0.5)
+```
+
+## Implementation in countr
+
+```{r}
+data4 <- make_data(
+  deployments,
+  observations |> filter(scientificName %in% c("Red Fox", "Cat")), 
+  exposures = exposures |> filter(exposureType == "baiting") |> droplevels(),
+  survey_length = 7, window_minutes = 30
+)
+```
+
+```{r}
+#| eval: false
+
+fit4 <- countr(
+  data = data4,
+  prior = set_priors(sigma = c(0.1, 100)),  # work-in-progress
+  random = list(survey = gp(periodic = TRUE)),
+  chains = 4, 
+  threads = 4,
+  show_exceptions = F, iter_warmup = 200, iter_sampling = 200, refresh = 0
+)
+```
+
+```{r}
+#| echo: false
+
+fit4 <- read_rds(here("slides/fit4.rds"))
+```
+
+## Does baiting work?
+
+```{r}
+p <- plot_surveys(
+  fit4, include = list(survey = T), 
+  geom = "pointinterval", size = 0.5, linewidth = 0.5, .width = 0.9
+) + 
+  facet_wrap(~ species, ncol = 1) + 
+  geom_vline(
+    data = attr(data4, "exposures") |> count(date), 
+    aes(xintercept = date, alpha = n), 
+    colour = "red4"
+  ) + 
+    labs(alpha = "Bait Stations")
+
+  p + 
+    geom_point(aes(.survey, obs, ydist = NULL), alpha = 0.2, colour = "blue4",
+    data = attr(data, "observations") |> 
+  filter(.y > 0) |> 
+  mutate(I = n_distinct(locationID), .by = c(.season, scientificName)) |> 
+  summarise(obs = mean(.y), .by = c(.survey, .season, scientificName))) + 
+    facet_wrap(~ scientificName, ncol = 1)
+
+attr(data, "observations") |> arrange(desc(.survey))
+  filter(.y > 0) |> 
+  mutate(I = n_distinct(locationID), .by = c(.season, scientificName)) |> 
+  summarise(obs = mean(.y), .by = c(.survey, .season, scientificName))
+
+stan_data$y[1,,,1] |> colSums()
+
+plot_observations()
+
+```
+
+## How effective is baiting?
+
+```{r}
+plot_surveys(
+  fit4, include = list(survey = T), 
+  geom = "pointinterval", size = 0.5, linewidth = 0.5, .width = 0.9
+) + 
+  facet_wrap(~ species, ncol = 1) + 
+  geom_vline(
+    data = attr(data4, "exposures") |> count(date), 
+    aes(xintercept = date, alpha = n), 
+    colour = "red4"
+  ) + 
+    labs(alpha = "Bait Stations")
+```

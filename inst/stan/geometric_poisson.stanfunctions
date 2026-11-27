@@ -1,0 +1,80 @@
+/**
+ * Geometric Poisson log probability mass function, parameterised with log
+ * expected value.
+ *
+ * @param log_E    Log expected count, log(mu / (1 - theta)) [J]
+ * @param theta    Overdispersion
+ *
+ * @return         Log probability mass
+ */
+real geometric_poisson_log_lpmf(data int y, real log_E, real theta) {
+  real log_theta = log(theta), log_1mtheta = log1m(theta),
+       log_mu = log_E + log_1mtheta, lp = -exp(log_mu);
+  if (y) {
+    vector[y] terms;
+    for (i in 1:y) {
+      terms[i] = lchoose(y - 1, i - 1) + i * log_mu - lgamma(i + 1) + 
+        i * log_1mtheta + (y - i) * log_theta;
+    }
+    lp += log_sum_exp(terms);
+  }
+  return lp;
+}
+
+real geometric_poisson_log_lpmf(data array[] int y, real log_E, real theta) {
+  int J = size(y);
+  real log_theta = log(theta), log_1mtheta = log1m(theta),
+       log_mu = log_E + log_1mtheta, lp = -J * exp(log_mu);
+  for (j in 1:J) {
+    int y_j = y[j];
+    if (y_j) {
+      vector[y_j] terms;
+      for (i in 1:y_j) {
+        terms[i] = lchoose(y_j - 1, i - 1) + i * log_mu - lgamma(i + 1) + 
+          i * log_1mtheta + (y_j - i) * log_theta;
+      }
+      lp += log_sum_exp(terms);
+    }
+  }
+  return lp;
+}
+
+real geometric_poisson_log_lpmf(data array[] int y, vector log_E, real theta) {
+  int J = size(y);
+  real log_theta = log(theta), log_1mtheta = log1m(theta);
+  vector[J] log_mu = log_E + log_1mtheta;
+  real lp = -sum(exp(log_mu));
+  for (j in 1:J) {
+    int y_j = y[j];
+    if (y_j) {
+      vector[y_j] terms;
+      for (i in 1:y_j) {
+        terms[i] = lchoose(y_j - 1, i - 1) + i * log_mu[j] - lgamma(i + 1) + 
+          i * log_1mtheta + (y_j - i) * log_theta;
+      }
+      lp += log_sum_exp(terms);
+    }
+  }
+  return lp;
+}
+
+/**
+ * Geometric Poisson random number generator, parameterised with log expected
+ * count.
+ *
+ * @param log_E    Log expected count, log(mu / (1 - theta)) [J]
+ * @param theta    Overdispersion
+ *
+ * @return         Random draws
+ */
+array[] int geometric_poisson_log_rng(vector log_E, real theta) {
+  int J = size(log_E);
+  real beta = (1 - theta) / theta;
+  array[J] int y = poisson_log_rng(log_E + log1m(theta));
+  for (j in 1:J) {
+    if (y[j]) {
+      y[j] += neg_binomial_rng(y[j], beta);
+    }
+  }
+  return y;
+}

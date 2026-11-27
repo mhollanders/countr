@@ -1,0 +1,492 @@
+---
+title: The countr model
+vignette: >
+  %\VignetteIndexEntry{The countr model}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+bibliography: countr.bib
+---
+
+countr implements a Bayesian multispecies, multiseason occupancy model with a
+count observation model for remote sensor data such as camera traps and
+microphones. Sites are defined as individual sensors, each producing
+time-stamped images or recordings with species labels and individual counts.
+These counts are then binned into survey occasions spanning an arbitrary number
+of days, with detections aggregated over fixed, user-defined windows. The model
+is implemented in Stan [@carpenter2017] via
+[stanli](https://github.com/seantalts/stanli) [@talts2026], using Hamiltonian
+Monte Carlo (HMC) to sample from the posterior. The model automatically detects
+the number of species and seasons (per site), and selects the appropriate model
+structure accordingly. The following sections describe each model component in
+turn; Stan programs and associated functions are available on
+[GitHub](https://github.com/mhollanders/countr/blob/main/inst/stan/countr.stan).
+Because the focus of this model is on detection rates over occupancy, the
+detection submodel is covered first.
+
+## Detection
+
+The counts of species $s \in 1, \dots, S$ during survey $j \in 1, \dots, J$
+(nested in seasons $k \in 1, \dots, K$) at site $i \in 1, \dots, I$ form
+multi-species time series $\boldsymbol{y}_{ij} = (y_{ij1}, \dots, y_{ijS})$.
+Rather than reducing counts to binary detection/non-detection as in traditional
+occupancy models [@mackenzie2002], countr models the counts directly,
+capitalising on the magnitude of detections. Detections are modeled as negative
+binomial by default with species-specific overdispersion parameters $\phi_s$:
+
+$$
+  \begin{aligned}
+    y_{ijs}   & \sim \mathrm{NegBin} \left( \mu_{ijs}, \phi_s \right) \\
+    \mu_{ijs} & = \exp \Bigl( \alpha_{[s]} +
+    {\bf{X_2}}_{[ik]} {\boldsymbol{\beta}}_{[s]} +
+    {\bf{X_3}}_{[ij]} \boldsymbol{\gamma}_{[s]} + \mathrm{dlm}_{ijs}
+    + \iota_{is} + \nu_{ks} + \kappa_{js} + \log \Delta_{ij}\Bigr).
+  \end{aligned}
+$$ {#eq-y}
+
+Here, $\boldsymbol{\alpha}$ are hierarchical species-specific intercepts;
+$\bf{X_2}$ and $\bf{X_3}$ represents site- and survey-level design matrices,
+respectively, with associated species-specific coefficients $\boldsymbol{\beta}$
+and $\boldsymbol{\gamma}$; $\mathrm{dlm}$ are distributed lag effects with gamma
+decay functions; $\boldsymbol{\iota}$, $\boldsymbol{\nu}$, and
+$\boldsymbol{\kappa}$ are random site, season, and survey effects, respectively;
+and $\Delta$ are the proportions of each survey that the site was actively
+sampled, taking on values between 0 and 1, used as offsets. Season effects are
+omitted in single-season models. These observation distributions describe counts
+when a species is present; the occupancy submodel below accounts for structural
+zeros arising from species absences.
+
+### Fixed and distributed lag effects
+
+Fixed effect design matrices are split between site-(by-season) level
+predictors, where users must supply a value for each season a site was surveyed,
+and survey-level predictors. countr accommodates three types of predictors:
+continuous, categorical, and ordinal (ordered categorical). Categorical
+coefficients are modeled as zero-sum Gaussian variables, and ordinal
+coefficients are parameterised via a simplex decomposition of the category
+differences [@burkner2020], where the coefficient corresponds to the effect of
+the highest category. Species-specific coefficients are modeled as multivariate
+normal, e.g.
+$\beta_s \sim \mathrm{Normal}\left( \bar{\beta}, \Sigma_\beta \right)$,
+facilitating inference on correlations in predictor responses across species.
+
+countr supports an arbitrary number of distributed lag predictors, supplied as a
+separate *exposures* dataframe. Distributed lag effects allow delayed responses
+of species detection rates to certain predictors, which can take two functional
+forms: (1) exponential, where the effect peaks immediately following the
+exposure and then declines or (2) gamma, where the peak effect is delayed before
+decaying back to baseline. Additionally, distributed lag effects may include a
+spatial component if multiple exposure locations are provided for an exposure
+type. In this case, the realised effect of an exposure type at each site is
+modeled as a distance-weighted sum of exposures. Details about the
+implementation are currently being described in a manuscript.
+
+### Site, season, and survey random effects {#sec-detection-random-effects}
+
+To handle repeated measures at the level of sites and surveys, site
+($\boldsymbol{\iota}_i$) and survey ($\boldsymbol{\kappa}_j$) random effects are
+included by default. These are modeled with matrix normal distributions, where
+the row covariances are Gaussian process (GP) kernels capturing spatial and
+temporal structure, respectively, and the column covariances are interspecific
+covariance matrices capturing correlations across species. This formulation
+accommodates effects that may differ in magnitude across species but are
+nevertheless correlated:
+
+$$
+  \begin{aligned}
+    \boldsymbol{\iota}_i  & \sim \mathrm{MatrixNormal}
+    \left( \bar{\iota}_i, \boldsymbol{K_{\iota}}, \Sigma_{\iota} \right) \\
+    \boldsymbol{\kappa}_j & \sim \mathrm{MatrixNormal}
+    \left( \bar{\kappa}_j, \boldsymbol{K_{\kappa}}, \Sigma_{\kappa} \right).
+  \end{aligned}
+$$
+
+Here, $\bar{\boldsymbol{\iota}}$ and $\bar{\boldsymbol{\kappa}}$ are mean site
+and survey effects, themselves modeled as GPs; $\boldsymbol{K_{\iota}}$ and
+$\boldsymbol{K_{\kappa}}$ are $I \times I$ and $J \times J$ GP kernels; and
+$\Sigma_\iota$ and $\Sigma_\kappa$ are $S \times S$ interspecific covariance
+matrices, respectively. Users can specify whether to use exponentiated
+quadratic, Matérn 3/2, or Matérn 5/2 kernels, where the default exponentiated
+quadratic kernel function is:
+
+$$
+  K_{n, n'}
+  = \tau^2 \exp \left( -\frac{\lVert \boldsymbol{x}_n - \boldsymbol{x}_{n'} \rVert^2}{2\ell^2} \right),
+$$ {#eq-exp-quad}
+
+where $\lVert \boldsymbol{x}_n - \boldsymbol{x}_{n'} \rVert$ is the Euclidean
+distance between inputs (site UTMs in kms or survey index), $\tau$ is the
+marginal scale of the GP, and $\ell$ is the length scale controlling the rate of
+decay. The same GP kernel is used for both the mean and species-specific GP
+realisations, with realisations differing only in magnitude through the mean and
+species-specific scale, requiring only one Cholesky decomposition per GP.
+
+countr has the option to include a periodic kernel in the temporal GP kernel
+$\boldsymbol{K_\kappa}$ (by setting
+`random = list(survey = gp(periodic = TRUE))` in `countr()`):
+
+$$
+  K_{n, n'}
+  = \tau^2 \exp \left( -\frac{2 \sin^2 \left( \pi \lvert x_n - x_{n'} \rvert / p \right)}{\ell^2} \right),
+$$ {#eq-periodic}
+
+where $\tau$ and $\ell$ have the same interpretation as above and $p$ is the
+period in survey units, which is by default automatically determined assuming an
+annual cycle (e.g., $p = 52$ with weekly surveys). Because GP kernels are closed
+under addition, a single Cholesky decomposition is required. The variance
+partition of the two GP kernels is handled via a simplex
+$\boldsymbol{K_\phi} = \left( {K_\phi}_{[1]}, {K_\phi}_{[2]} \right), \sum_{g=1}^2 {K_\phi}_{[g]} = 1$.
+
+Site and survey random effects can be fitted without GPs, collapsing to
+multivariate normals, or disabled entirely. For example,
+`random = list(site = "mvn", survey = "none")` in `countr()` uses multivariate
+normal site effects and omits survey effects; the corresponding alternatives are
+`gp()` and `"mvn"` for survey effects and `gp()` and `"none"` for site effects.
+Identifiability of the matrix normal scales is ensured by fixing the marginal
+scale of the GP kernels to 1. Note that when only one species is included, the
+matrix normal collapses to a multivariate normal where only the site/survey
+covariance remains.
+
+With multiseason deployments, users can additionally enable season-level random
+effects $\boldsymbol{\nu}_s = \left( \nu_{1s}, \dots, \nu_{Ks} \right)$ as GPs
+(with the same kernel choices as above) or (multivariate) normals. When season
+effects are enabled (e.g., `random = list(season = gp())` in `countr()`),
+non-periodic survey-level random effects are constrained to sum-to-zero within
+each season to preserve identifiability. When a periodic kernel is included,
+survey effects are not constrained within seasons; the non-periodic and periodic
+covariance kernels are added before estimating a single set of survey effects.
+
+### Confounding of fixed and random effects
+
+When predictors are included alongside random site or survey effects, the fixed
+and random effects can be confounded because the random effects absorb part of
+the variance that the fixed effects are trying to explain [@hodges2010]. In
+practice, fixed effect coefficients are often absorbed into the random effects,
+which capture most of the variance. In addition to the "conditional" fixed
+effect coefficients (conditioned on the presence of the random effect), an
+alternative quantity reported by countr are the "unconditional" coefficients
+[@hanks2015], e.g.,
+$\boldsymbol{\beta} + \left( \boldsymbol{X_2}^\prime \boldsymbol{X_2} \right)^{-1} \boldsymbol{X_2}^\prime \boldsymbol{\iota}$.
+Unconditional coefficients are available for both site and survey predictors
+when random effects are included, and can be plotted with
+`plot_coefficients(fit, unconditional = TRUE)`. For multiseason deployments, the
+site-by-season design matrices are averaged within sites across seasons; for
+survey predictors, the design matrices are averaged within surveys across sites,
+as survey-level predictors are often correlated across sites.
+
+### Overdispersion and residual species interactions
+
+Three extensions beyond the basic Poisson observation model are available via
+the `overdispersion = c("nb", "gp", "olre", "none")` argument in `countr()`:
+
+1. Negative binomial (`overdispersion = "nb"`): a species-specific
+   overdispersion parameter $\phi_s$ is estimated, so that
+   $y_{ijs} \mid z_{is} = 1 \sim \mathrm{NegBin}(\mu_{ijs}, \phi_s)$.
+2. Geometric Poisson (`overdispersion = "gp"`): a geometric-Poisson mixture with
+   species-specific parameter $\theta_s = \sigma_s^2 / (2 + \sigma_s^2)$ has
+   mean $\mu_{ijs}$ and variance $\mu_{ijs}(1 + \sigma_s^2)$. This provides a
+   different mean--variance relationship from the negative binomial, whose
+   variance is $\mu_{ijs} + \sigma_s^2\mu_{ijs}^2$ with
+   $\sigma_s = 1 / \sqrt{\phi_s}$.
+3. Observation-level random effects (OLREs) (`overdispersion = "olre"`):
+   multivariate normal residuals
+   $\boldsymbol{\epsilon}_{ij} = \left( \epsilon_{ij1}, \dots, \epsilon_{ijS} \right)$
+   are added to the linear predictor, yielding a Poisson-lognormal model. The
+   OLREs are modeled hierarchically
+   $\boldsymbol{\epsilon}_{ij} \sim \mathrm{MVN} \left( \bar\epsilon_{ij}, \Sigma_\epsilon \right)$,
+   where $\boldsymbol{\bar\epsilon}$ are mean residuals shared across species at
+   each site-survey combination, capturing detection anomalies common to all
+   species, and the covariance matrix $\Sigma_\epsilon$ captures residual
+   interspecific correlations at the observation level---the
+   site-by-survey-specific detection counts---which may reflect direct species
+   interactions such as predator--prey dynamics.
+
+## Occupancy
+
+### Static occupancy
+
+To accommodate structural zeros arising from species absences at the site level,
+we model the occupancy of species $s \in 1, \dots, S$ at site
+$i \in 1, \dots, I$ as a latent Bernoulli variable, where $z_{is} = 1$ indicates
+occupancy:
+
+$$
+  \begin{aligned}
+    z_{is}    & \sim \mathrm{Bernoulli} \left( \psi_{is} \right)                                                                                                 \\
+    \psi_{is} & = \operatorname{logit}^{-1} \left( {\alpha_\psi}_{[s]} + {\boldsymbol{X_1}}_{[i]} {\boldsymbol{\beta_\psi}}_{[s]} + {\iota_\psi}_{[is]} \right),
+  \end{aligned}
+$$ {#eq-z}
+
+where $\boldsymbol{\alpha_\psi}$ are species-level intercepts,
+$\boldsymbol{\beta_\psi}$ are species-level coefficients, $\boldsymbol{X_1}$
+represents a design matrix, and $\boldsymbol{\iota_\psi}$ is a random site
+effect. Occupancy predictors, hierarchical coefficients, and random site effects
+follow the same rules as their detection counterparts. However, site effects are
+turned off by default in static occupancy models because their scale and GP
+length scale are weakly identified [@doser2022]. They can be enabled with
+`random = list(site_occ = gp())` or `random = list(site_occ = "mvn")`.
+
+Stan does not accommodate discrete parameters ($z_{is}$), so they are
+marginalised out of the likelihood. Posterior draws of the underlying occupancy
+states `z` are nevertheless generated through the forward--backward sampling
+algorithm.
+
+### Multiseason occupancy
+
+Deployments may be spread across multiple distinct seasons $k \in 1, \dots, K$,
+typically with the sites sampled repeatedly. countr accommodates two types of
+multiseason data:
+
+1. When sites are sampled once, but deployments are spread across seasons. This
+   is modeled with a single season occupancy model, except that survey
+   predictors and random effects are now spread across multiple seasons.
+2. When sites are sampled more than once, for an arbitrary subset of the total
+   number of seasons.
+
+#### Continuous-time dynamic occupancy
+
+countr automatically detects the deployment history of each site and sites
+sampled in more than one season are modelled with dynamic occupancy
+[@mackenzie2003] with a continuous time transition process (with subscripts for
+$i$, $k$, and $s$ dropped on $\boldsymbol{P}$ and $\boldsymbol{Q}$):
+
+$$
+  \begin{aligned}
+    z_{f_{[i]}is}  & \sim \mathrm{Categorical} \left( 1 - \psi_{is}, \psi_{is} \right)                                            \\
+    z_{kis}        & \sim \mathrm{Categorical} \left( {\boldsymbol{P}}_{z_{[k-1]is}} \right), \ k \in f_{[i]} + 1, \dots, l_{[i]} \\
+    \boldsymbol{P} & = \exp \left( \boldsymbol{Q} \tau_{i[k-1]} \right),
+  \end{aligned}
+$$ {#eq-dyn}
+
+where $f_{[i]}$ and $l_{[i]}$ are the first and last seasons in which site $i$
+was deployed, respectively, and $\boldsymbol{Q}$ is a $2 \times 2$ transition
+rate matrix (subscripts for $i$ and $s$ dropped):
+
+$$
+  \boldsymbol{Q}_{[k-1]} = \begin{bmatrix}
+                             -{q_1}_{[k-1]} & {q_1}_{[k-1]}  \\
+                             {q_2}_{[k-1]}  & -{q_2}_{[k-1]}
+                           \end{bmatrix}
+$$ {#eq-Q}
+
+$\tau_{ik}$ gives the elapsed time (expressed in years) from the end of
+deployment in season $k - 1$ to the start of deployment in season $k$ at site
+$i$, and the transition rates $\boldsymbol{q}$ are the (annual) colonisation and
+emigration rates, respectively. The transition probability matrix
+$\boldsymbol{P}$ is obtained by taking the matrix exponential of
+$\boldsymbol{Q}\tau$, which accounts for (potentially) unequal time periods
+between deployments.
+
+#### Dimension reduction through structural equation modeling
+
+Initial occupancy probabilities ($\boldsymbol{\psi}$) and colonisation
+($\boldsymbol{q_1}$) and emigration ($\boldsymbol{q_2}$) rates may be expected
+to be highly correlated: sites that are suitable for a species should have high
+initial occupancy and colonisation rates and low emigration rates. Therefore,
+expressing linear predictors for all three parameters is likely redundant and
+makes interpretation more complex, especially when the primary interest is not
+on the dynamics of the occupancy process. As a remedy, countr uses a structural
+equation modeling (SEM) approach and models a latent "site suitability"
+$\eta_{kis}$, which are then mapped onto the ecological parameters using
+species-specific factor loadings $\boldsymbol{\lambda}$:
+
+$$
+  \begin{aligned}
+    \eta_{kis}      & = {\alpha_\eta}_{[s]} + {\boldsymbol{X_1}}_{[ki]} {\boldsymbol{\beta_\psi}}_{[s]}
+    + {\iota_\psi}_{[is]} + {\nu_\psi}_{[ks]}, \ k \in f_{[i]}, \dots, l_{[i]} \\
+    \psi_{is}       & = \operatorname{logit}^{-1} \left( \bar{\alpha}_\psi + {\lambda_1}_{[s]} \eta_{f_{[i]}is} \right) \\
+    {q_1}_{[k-1is]} & = \exp \left( \bar{\alpha}_{q_1} + {\lambda_2}_{[s]} \eta_{kis} \right)                           \\
+    {q_2}_{[k-1is]} & = \exp \left( \bar{\alpha}_{q_2} - {\lambda_3}_{[s]} \eta_{kis} \right),
+  \end{aligned}
+$$ {#eq-eta}
+
+where $\boldsymbol{\alpha_\eta}$ are zero-centered species-level intercepts;
+$\boldsymbol{\iota_\psi}$ and $\boldsymbol{\nu_\psi}$ are random site and season
+effects on suitability, respectively (which can now be estimated due to repeated
+measures); and $\boldsymbol{\bar{\alpha}}$ are overall intercepts for initial
+occupancy and transition rates. This construction means that only one set of
+fixed effect coefficients and random effects are estimated for occupancy,
+irrespective of the number of seasons. In multiseason models, however,
+site-level predictors must be provided for each season that a site was sampled,
+which accommodates potentially time-varying site-level predictors.
+
+For identifiability, the signs of factor loadings are fixed to be positive for
+initial occupancy and colonisation and negative for emigration, so that the
+interpretation of $\boldsymbol{\eta}$ remains "suitability". Additionally, the
+variance of the factor loadings is fixed to 1. In single-season models,
+$\lambda_1 = 1$ and the suitability construction reduces to the static initial
+occupancy model in @eq-z.
+
+The detection submodel remains as defined in @eq-y, including its optional
+season effects. Site-level and survey-level predictors must be provided for each
+season that a site was sampled.
+
+## Variance decomposition
+
+The model uses R2D2M2 shrinkage priors for variance components of both occupancy
+and detection submodels [@aguilar2023]. This accommodates a wide range of model
+complexity (i.e., various number of covariates with different random effects) in
+a principled unified prior framework. countr places a Beta prior on R^2^ of both
+occupancy log odds and log detection rates. These are then transformed to
+explained variance $W = \frac{R^2}{1 - R^2}$ and simplex decomposed between the
+different model components (e.g., species-level intercepts, hierarchical
+coefficients, random site and survey effects, and potentially Poisson OLREs).
+The countr model automatically determines the number of variance partitions for
+each submodel ($V_\psi$ and $V_\mu$) and produces the prior scales using the
+$V$-length simplexes $\boldsymbol{\phi_\psi}$ and $\boldsymbol{\phi_\mu}$ as,
+e.g.,
+$\boldsymbol{\tau_\mu} := \left( \tau_1, \dots, \tau_{V_\mu} \right) = \sqrt{W_\mu \widetilde{\sigma}_\mu^2 \boldsymbol{\phi_\mu}}$.
+Here $\widetilde{\sigma}_\mu^2$ is a pseudo-variance term [@piironen2017]:
+$1 / \bar{\mu}$ for Poisson and OLRE models, augmented by $\bar{\sigma}^2$ for
+negative binomial models and by $1 + \bar{\sigma}^2$ for geometric-Poisson
+models. The corresponding occupancy pseudo-variance is
+$\bar{\psi}^{-1}(1 - \bar{\psi})^{-1}$.
+
+Variance decomposition can be done with either zero-sum logistic-normal or
+Dirichlet distributions for $\boldsymbol{\phi}$, set via the
+`variance_decomposition = c("logistic-normal", "dirichlet")` argument in
+`countr()`. In either case, the hyperparameters $\theta_\psi$ and $\theta_\mu$
+control the concentration or sparsity of the simplex: in Dirichlet models,
+$\theta$ is the inverse concentration, and in logistic-normal models, it is the
+scale. For both underlying distributions, larger values of $\theta$ correspond
+to a more sparse simplex (i.e., where a small number of components account for
+most of the variance), with smaller values corresponding to more concentrated
+simplexes (i.e., where different model components more evenly account for the
+variance).
+
+Separate effect-specific simplexes further partition the species-level scales
+around shared mean effects. These include `iota_s_phi` and `kappa_s_phi` for
+site and survey effects, `epsilon_phi` for OLREs, and analogous simplexes for
+season and regional effects. Multiplying the square roots of these partitions by
+the corresponding main scale gives the species-specific scales.
+
+## Sites nested in regions
+
+countr accommodates sites nested in regions, for example when multiple
+independent grids are deployed. The `region_params` argument in `countr()`
+controls which regional components are included:
+
+  | `region_params` element     | Default | Effect                                                                                                                                    |
+  | ---                         | ---     | ---                                                                                                                                       |
+  | `intercepts`                | `TRUE`  | Zero-sum regional intercepts for detection and occupancy (or site suitability), with species-by-region deviations in multispecies models. |
+  | `occupancy_site_predictors` | `NULL`  | Names of occupancy site predictors for which to estimate regional coefficients.                                                           |
+  | `detection_site_predictors` | `NULL`  | Names of detection site predictors for which to estimate regional coefficients.                                                           |
+  | `survey_predictors`         | `NULL`  | Names of survey predictors for which to estimate regional coefficients.                                                                   |
+  | `survey`                    | `FALSE` | Regional offsets in detection survey effects.                                                                                             |
+  | `season`                    | `FALSE` | Regional offsets in detection season effects.                                                                                             |
+  | `season_occ`                | `FALSE` | Regional offsets in occupancy season effects.                                                                                             |
+  | `overdispersion`            | `FALSE` | Regional negative-binomial or geometric-Poisson overdispersion parameters.                                                                |
+
+Regional coefficients comprise mean regional deviations and, in multispecies
+models, species-by-region deviations. Correlation matrices model dependence
+among regional coefficients across regions. Regional season and survey offsets
+instead sum to zero across the regions represented in each season or survey;
+these offsets do not have their own GP kernels. The `survey`, `season`, and
+`season_occ` options require the corresponding random effect to be enabled,
+while regional overdispersion is available only for negative binomial and
+geometric-Poisson models.
+
+Independently of these options, random site-effect covariance kernels are
+constructed separately within each region, and site effects sum to zero within
+regions. Besides reflecting the nested sampling design, these regional blocks
+can substantially reduce the cost of spatial covariance computations,
+particularly when within-chain parallelisation is enabled via `countr()`.
+
+## Identifiability and sum-to-zero constraints
+
+Species and regional deviations, categorical coefficients, and random effects
+use sum-to-zero constraints to identify overall intercepts and shared mean
+effects [@ogle2020]. Two implementations are used. Some parameters—including
+species and regional intercept deviations, factor loadings, exposure deviations,
+overdispersion deviations, and logistic-normal variance partitions—use Stan's
+`sum_to_zero_vector` and `sum_to_zero_matrix` types directly.
+
+Correlated coefficients and random effects instead use free parameters followed
+by manual constraints. Their correlation and GP covariance matrices are
+projected into an orthonormal Helmert basis for the zero-sum subspace (thanks to
+Sean Pinkney). After the corresponding Cholesky or correlative transforms have
+been applied to the free variates, `sum_to_zero_constrain()` maps the result to
+the realised variates. Consequently, multivariate and matrix-normal species or
+regional variates satisfy their constraints after, rather than before, the
+correlative transforms. These constructions therefore define zero-sum variants
+of the corresponding Gaussian distributions.
+
+The constraint scope matches the model structure. Species deviations sum to zero
+across species, categorical coefficients across category levels, and regional
+deviations across the relevant regions. Site effects sum to zero within each
+region. When season effects are present, non-periodic survey effects sum to zero
+within each season; otherwise survey effects sum to zero across surveys. OLREs
+sum to zero across surveys within each site-season.
+
+## Assessing model fit
+
+countr produces site-by-species log likelihoods (`log_lik`) as generated
+quantities; these values can be used with Pareto-smoothed importance sampling
+leave-one-out cross-validation [PSIS-LOO-CV, @vehtari2017] as implemented in the
+[loo](https://mc-stan.org/loo/) package [@vehtari2025]. Dynamic models also
+produce `log_lik_ik`, containing site-season-by-species log likelihoods for
+leave-one-season-out assessment, computed through the forward--backward pass.
+
+With `loo_draws = 0`, these are conditional log likelihoods. When site effects
+are included, positive values of `loo_draws` replace them with Monte Carlo
+estimates computed as the log mean likelihood across random site-effect draws.
+This integration applies to site-level random effects, not OLREs, and larger
+values improve Monte Carlo precision at additional computational cost.
+
+Posterior predictions are controlled by `ppc = c("y", "Q", "none")` in
+`countr()`. The default `"y"` returns the full observation-level prediction
+array `yrep` for $y_{ijs}$; `"Q"` instead returns `yrep` aggregated to
+$Q_{is} := \sum_{j=1}^J y_{ijs}$ for each deployment; and `"none"` omits
+posterior predictions. The aggregated and omitted options can reduce memory
+usage and sampling time for large datasets. Posterior predictive checking can be
+performed with the [bayesplot](https://mc-stan.org/bayesplot/) package
+[@gabry2025], and the countr-specific `pp_check()` function plots rootograms by
+species, season, or region [@sailynoja2025]. Additionally, the log prior density
+of the prior hyperparameters is stored (`lprior`), facilitating prior predictive
+checking via the [priorsense](https://n-kall.github.io/priorsense/) package
+[@kallioinen2023].
+
+## Priors
+
+Default priors for hyperparameters are chosen to be weakly informative on the
+natural scale of the outcome (species counts). Prior families of parameters are
+fixed, but their hyperparameters can generally be configured. They can be
+inspected and modified with `set_priors()`, which produces a `countr_priors`
+object to be passed to `countr()`.
+
+Gamma distributions use shape and rate, normal distributions use mean and
+standard deviation, inverse-gamma distributions use shape and scale, exponential
+distributions use rate, Rayleigh distributions use scale, and LKJ distributions
+use the shape parameter $\eta$.
+
+  | `set_priors()` argument                                         | Interpretation                                                                                              | Default prior              |
+  | ---                                                             | ---                                                                                                         | ---                        |
+  | `psi_bar`                                                       | Mean initial occupancy probability $\bar{\psi}$                                                             | $\mathrm{Beta}(1, 1)$      |
+  | `q_bar`                                                         | Mean colonisation and emigration rates                                                                      | $\mathrm{Gamma}(1, 3)$     |
+  | `mu_bar`                                                        | Mean detection rate $\bar{\mu}$                                                                             | $\mathrm{Gamma}(1, 1)$     |
+  | `psi_R2`, `mu_R2`                                               | Occupancy and detection $R^2$                                                                               | $\mathrm{Beta}(2, 2)$      |
+  | `psi_theta`, `mu_theta`                                         | Variance-partition sparsity                                                                                 | $\mathrm{Gamma}(1, 1)$     |
+  | `delta`                                                         | Mean exposure effects                                                                                       | $\mathrm{Normal}(0, 1)$    |
+  | `tau_temp`                                                      | Mean exponential temporal-decay lifetime                                                                    | $\mathrm{Gamma}(1, 0.01)$  |
+  | `omega`                                                         | Gamma temporal-decay shape parameter                                                                        | $\mathrm{Gamma}(1, 1)$     |
+  | `ell_star`                                                      | Gamma temporal-decay mode                                                                                   | $\mathrm{Gamma}(1, 0.01)$  |
+  | `tau_spat`                                                      | Mean exponential spatial-decay lifetime (km)                                                                | $\mathrm{Gamma}(1, 1)$     |
+  | `iota_ell`, `nu_ell`, `kappa_ell`, `psi_iota_ell`, `psi_nu_ell` | Non-periodic GP length scales                                                                               | $\mathrm{InvGamma}(1, 1)$  |
+  | `kappa_ell_periodic`                                            | Periodic survey-GP length scale                                                                             | $\mathrm{InvGamma}(1, 1)$  |
+  | `kappa_phi`                                                     | Non-periodic/periodic survey-kernel variance partition                                                      | $\mathrm{Dirichlet}(1, 1)$ |
+  | `sigma_bar` (negative binomial)                                 | Baseline $\bar{\sigma} = 1 / \sqrt{\bar{\phi}}$                                                             | $\mathrm{Exponential}(1)$  |
+  | `sigma_bar` (geometric Poisson)                                 | Baseline $\bar{\sigma}$, equivalently exponential odds $\bar{\theta}/(1 - \bar{\theta}) = \bar{\sigma}^2/2$ | $\mathrm{Rayleigh}(1)$     |
+  | `sigma_W`                                                       | Species/region hierarchical overdispersion variance                                                         | $\mathrm{Exponential}(1)$  |
+  | `alpha_O`                                                       | Occupancy--detection intercept correlation                                                                  | $\mathrm{LKJ}(1)$          |
+  | `psi_beta_s_O`, `beta_s_O`, `gamma_s_O`                         | Species correlations for occupancy, detection-site, and survey coefficients                                 | $\mathrm{LKJ}(1)$          |
+  | `psi_beta_r_O`, `beta_r_O`, `gamma_r_O`                         | Regional correlations for the three predictor sets                                                          | $\mathrm{LKJ}(1)$          |
+  | `iota_O`, `nu_O`, `kappa_O`                                     | Species correlations for detection site, season, and survey effects                                         | $\mathrm{LKJ}(1)$          |
+  | `psi_iota_O`, `psi_nu_O`                                        | Species correlations for occupancy site and season effects                                                  | $\mathrm{LKJ}(1)$          |
+  | `epsilon_O`                                                     | Species correlations for OLREs                                                                              | $\mathrm{LKJ}(1)$          |
+
+For multispecies exposure models, hierarchical scales of exposure effects and
+decay parameters have fixed $\mathrm{Exponential}(2)$ priors. Negative binomial
+and geometric-Poisson species and regional deviations are transformed through
+$\sigma = 1 / \sqrt{\phi}$ and $\theta = \sigma^2 / (2 + \sigma^2)$,
+respectively.
+
+## References

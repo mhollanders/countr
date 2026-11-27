@@ -1,0 +1,13 @@
+.Rproj.user
+.Rhistory
+.RData
+.Rdata.rds
+.DS_Store
+memory/
+.posit/
+.venv/
+docs/
+inst/stan/countr
+inst/stan/.countr.cmdstanr.json
+.httr-oauth
+.quarto

@@ -1,0 +1,41 @@
+url: https://mhollanders.github.io/countr/
+template:
+  bootstrap: 5
+  math-rendering: katex
+
+home:
+  links:
+  - text: Browse source code
+    href: https://github.com/mhollanders/countr
+  - text: Report a bug
+    href: https://github.com/mhollanders/countr/issues
+
+reference:
+  - title: Core Functions
+    contents:
+      - make_data
+      - countr
+      - set_priors
+  - title: Plotting
+  - subtitle: Data
+    contents:
+      - plot_deployments
+      - plot_observations
+  - subtitle: Fitted Object
+    contents:
+      - plot_intercepts
+      - plot_coefficients
+      - plot_correlations
+      - plot_sites
+      - plot_surveys
+      - plot_seasons
+      - plot_partitions
+      - plot_realised
+      - pp_check.countr_fit
+  - title: Helpers
+    contents:
+      - thin_observations
+      - window_observations
+      - find_failures
+      - find_seasons
+

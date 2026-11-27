@@ -1,0 +1,394 @@
+/**
+ * Construct Cholesky factors of Gaussian process (GP) correlation kernels
+ * for site-level effects, potentially by region. Sites are assumed to be 
+ * ordered by region.
+ *
+ * @param I_r     Number of sites per region [R]
+ * @param XY      Site coordinates (UTM coordinates in km) [I, 2]
+ * @param kernel  Kernel class
+ * @param ell     Length-scale
+ *
+ * @return L      Cholesky factor of correlation matrices
+ */
+array[] matrix site_kernels(data array[] int I_r, data array[] vector XY, 
+  data int kernel, real ell) {
+  int R = size(I_r), I_max = max(I_r) - 1, idx = 0;
+  array[R] matrix[I_max, I_max] L;
+  for (r in 1:R) {
+    int I_rr = I_r[r], Im1 = I_rr - 1;
+    if (Im1) {
+      array[I_rr] int i = linspaced_int_array(I_rr, idx + 1, idx + I_rr);
+      matrix[I_rr, I_rr] C = 
+        kernel == 1 ? gp_exp_quad_cov(XY[i], 1, ell)
+          : kernel == 2 ? gp_matern32_cov(XY[i], 1, ell)
+            : gp_matern52_cov(XY[i], 1, ell);
+      L[r, :Im1, :Im1] = cholesky_decompose(add_diag(
+        quad_form_helmert_schur(C, helmert_scales(I_rr)), 1e-9));
+    }
+    idx += I_rr;
+  }
+  return L;
+}
+
+/**
+ * Produce mean and species-specific site effects. 
+ *
+ * @param I_r    Number of sites per region [R]
+ * @param L      Spatial correlations (lower Cholesky) from site_kernels()
+ * @param bar_u  Mean free effects [I - R]
+ * @param s_t    Species scales [S]
+ * @param s_u    Species free effects [I - R, S - 1]
+ *
+ * @param iota_bar  Mean effects
+ * @param iota_s    Species effects
+ * @param iota      Effects
+ */
+tuple(vector, matrix, matrix) 
+  site_effects(data array[] int I_r, array[] matrix L, vector bar_u, vector s_t, 
+    matrix s_u) {
+  int R = size(I_r), I = sum(I_r), Sm1 = cols(s_u), S = Sm1 + 1, MS = S > 1, 
+      GP = size(L) > 0, i_idx = 0, u_idx = 0;
+  vector[I] iota_bar;
+  matrix[MS * I, S] iota_s;
+  for (r in 1:R) {
+    int I_rr = I_r[r], Im1 = I_rr - 1;
+    if (Im1) {
+      array[I_rr] int i = linspaced_int_array(I_rr, i_idx + 1, i_idx + I_rr);
+      array[Im1] int u = linspaced_int_array(Im1, u_idx + 1, u_idx + Im1);
+      real i_scale = sqrt(I_rr * inv(Im1));
+      iota_bar[i] = i_scale * sum_to_zero_constrain(
+        GP ? L[r, :Im1, :Im1] * bar_u[u] : bar_u[u]);
+      if (MS) {
+        iota_s[i] = diag_post_multiply(sum_to_zero_constrain(
+          GP ? L[r, :Im1, :Im1] * s_u[u] : s_u[u]), i_scale * s_t);
+      }
+    }
+    i_idx += I_rr;
+    u_idx += Im1;
+  }
+  matrix[I, S] iota;
+  if (MS) {
+    iota = rep_matrix(iota_bar, S) + iota_s;
+  } else {
+    iota[:, 1] = iota_bar;
+  }
+  return (iota_bar, iota_s, iota);
+}
+
+/**
+ * Construct Cholesky factors of Gaussian process (GP) correlation kernels for
+ * season-level random effects.
+ *
+ * @param seasons  Season/time values [K]
+ * @param kernel   Kernel class
+ * @param w        Helmert scales
+ * @param ell      Length-scale
+ *
+ * @return L       Cholesky factors of correlation matrix
+ */
+matrix season_kernels(data array[] real seasons, data int kernel, data vector w, 
+                      real ell) {
+  return cholesky_decompose(add_diag(
+    quad_form_helmert_schur(
+      kernel == 1 ? gp_exp_quad_cov(seasons, 1, ell) 
+        : kernel == 2 ? gp_matern32_cov(seasons, 1, ell) 
+          : gp_matern52_cov(seasons, 1, ell), w), 1e-9));
+}
+
+/**
+ * Produce mean and species-specific season effects, potentially by region.
+ *
+ * @param R_k      Number of surveyed regions per season [K]
+ * @param r_k      Indices of surveyed regions per season [sum(R_k)]
+ * @param nc       Indicator for non-centered parameterisation
+ * @param tau      Scales [(1 + K_r) * (1 + MS)]
+ * @param L        Lower triangular Cholesky factor of GP covariance, 
+                   orthonormal [K - 1, K - 1]
+ * @param bar_u    Mean free effects [K - 1]
+ * @param phi      Variance partitions of species-specific scales [S]
+ * @param s_u      Species-specific free effects [K - 1, S - 1]
+ * @param r_u      Region-specific free effects [sum(R_k - 1)]
+ * @param r_phi    Variance partitions of species-specific region scales [S]
+ * @param rs_u    Species/region specific free effects [sum(R_k - 1), S - 1]
+ *
+ * @return nu_bar  Mean effects [K]
+ * @return nu_s    Species effects [K, S]
+ * @return nu_r    Mean region effects [R, K]
+ * @return nu_rs  Region-species effects [R, K, S]
+ * @return nu      Effects [K, R, S]
+ */
+tuple(vector, matrix, matrix, array[] matrix, array[] matrix)
+  season_effects(data array[] int R_k, data array[] int r_k, data int nc,
+    vector tau, matrix L, vector bar_u, array[] vector s_phi, matrix s_u, 
+    vector r_u, array[] vector r_phi, matrix rs_u) {
+  int K = size(R_k), R = max(r_k), Sm1 = cols(s_u), S = Sm1 + 1, MS = S > 1, 
+    Km1 = K - 1, K_r = size(r_u) > 0, R_km1_sum = size(r_u), GP = rows(L) > 0;
+  vector[K] nu_bar = sum_to_zero_constrain(GP ? L * bar_u : bar_u);
+  if (nc) {
+    nu_bar *= tau[1];
+  }
+  matrix[K, MS * S] nu_s;
+  if (MS) {
+    nu_s = diag_post_multiply(sum_to_zero_constrain(GP ? L * s_u : s_u), 
+      nc ? tau[2] * sqrt(s_phi[1]) : sqrt(s_phi[1]));
+  }
+  array[R] matrix[K, S] nu;
+  if (MS) {
+    nu = rep_array(rep_matrix(nu_bar, S) + nu_s, R);
+  } else {
+    nu[:, :, 1] = rep_array(nu_bar, R);
+  }
+  matrix[K_r * R, K] nu_r = rep_matrix(0, K_r * R, K);
+  array[K_r * R] matrix[K, MS * S] nu_rs = 
+    rep_array(rep_matrix(0, K, MS * S), K_r * R);
+  if (K_r) {
+    vector[R_km1_sum] r_u_t = r_u;
+    if (nc) {
+      r_u_t *= tau[MS ? 3 : 2];
+    }
+    row_vector[MS * S] rs_t;
+    if (MS) {
+      rs_t = sqrt(r_phi[1])';
+      if (nc) {
+        rs_t *= tau[4];
+      }
+    }
+    int r_idx = 0, u_idx = 0;
+    for (k in 1:K) {
+      int R_kk = R_k[k], R_km1 = R_kk - 1;
+      if (R_km1) {
+        real r_scale = sqrt(R_kk * inv(R_km1));
+        array[R_kk] int r = r_k[r_idx + 1:r_idx + R_kk];
+        array[R_km1] int u = linspaced_int_array(
+          R_km1, u_idx + 1, u_idx + R_km1);
+        nu_r[r, k] = r_scale * sum_to_zero_constrain(r_u_t[u]);
+        if (MS) {
+          nu_rs[r, k] = to_row_vector_array(diag_post_multiply(
+            sum_to_zero_constrain(rs_u[u]), r_scale * rs_t));
+        }
+        for (rr in r) {
+          nu[rr, k] += nu_r[rr, k];
+          if (MS) {
+            nu[rr, k] += nu_rs[rr, k];
+          }
+        }
+      }
+      r_idx += R_kk;
+      u_idx += R_km1;
+    }
+  }
+  return (nu_bar, nu_s, nu_r, nu_rs, nu);
+}
+
+/**
+ * Construct Cholesky factors of Gaussian process (GP) covariance kernels for
+ * survey-level random effects.
+ *
+ * @param surveys  Survey times/indices [J]
+ * @param kernel   Kernel class
+ * @param tau      Scale/variance partition
+ * @param ell      Length-scale
+ *
+ * @return K       Covariance matrix [J, J]
+ */
+matrix survey_kernels(data array[] real surveys, data int kernel, real tau, 
+  real ell) {
+  return kernel == 1 ? gp_exp_quad_cov(surveys, tau, ell) 
+    : kernel == 2 ? gp_matern32_cov(surveys, tau, ell) 
+      : gp_matern52_cov(surveys, tau, ell);
+}
+
+/**
+ * Produce mean and species-specific observation-level effects.
+ *
+ * @param J_ik   Number of surveys [IK]
+ * @param bar_u  Free mean effects
+ * @param bar_u  Species scales
+ * @param s_u    Free species effects
+ *
+ * @return epsilon_bar  Mean effects [N]
+ * @return epsilon_s    Species effects [N, S]
+ * @return epsilon      Effects
+ */
+tuple(vector, matrix, matrix) 
+  observation_effects(data array[] int J_ik, vector bar_u, vector epsilon_s_t,
+     matrix s_u) {
+  int N = sum(J_ik), Sm1 = cols(s_u), S = Sm1 + 1, MS = S > 1, j_idx = 0, 
+      u_idx = 0;
+  vector[N] epsilon_bar = zeros_vector(N);
+  matrix[N, MS * S] epsilon_s = rep_matrix(0, N, MS * S);
+  for (ik in 1:size(J_ik)) {
+    int J = J_ik[ik], Jm1 = J - 1;
+    if (Jm1) {
+      real j_scale = sqrt(J * inv(Jm1));
+      array[J] int j = linspaced_int_array(J, j_idx + 1, j_idx + J);
+      array[Jm1] int u = linspaced_int_array(Jm1, u_idx + 1, u_idx + Jm1);
+      epsilon_bar[j] = j_scale * sum_to_zero_constrain(bar_u[u]);
+      if (MS) {
+        epsilon_s[j] = j_scale * sum_to_zero_constrain(s_u[u]);
+      }
+    }
+    j_idx += J;
+    u_idx += Jm1;
+  }
+  epsilon_s = diag_post_multiply(epsilon_s, epsilon_s_t);
+  matrix[N, S] epsilon;
+  if (MS) {
+    epsilon = rep_matrix(epsilon_bar, S) + epsilon_s;
+  } else {
+    epsilon[:, 1] = epsilon_bar;
+  }
+  return (epsilon_bar, epsilon_s, epsilon);
+}
+
+/**
+ * Function by Sean Pinkney, documentation by Claude.
+ * 
+ * Normalizing scales for the rows of an unnormalized Helmert contrast matrix.
+ *
+ * Row j (j = 1, ..., J - 1) of the unnormalized contrast matrix has j ones,
+ * then -j, then zeros. Its squared norm is j * (j + 1), so scaling row j by
+ * w_j = 1 / sqrt(j * (j + 1)) gives unit norm. The scaled rows are mutually
+ * orthogonal and orthogonal to the ones vector, so they form an orthonormal
+ * basis for the (J - 1)-dimensional sum-to-zero subspace of R^J. These scales
+ * are used to construct orthonormal covariance matrices.
+ *
+ * @param J   Dimension of the full space (e.g., number of sites in a region)
+ * @return    Vector of J - 1 scales, w_j = 1 / sqrt(j * (j + 1)); empty if J <= 1
+ */
+vector helmert_scales(int J) {
+  if (J > 1) {
+    int Jm1 = J - 1;
+    vector[Jm1] j = linspaced_vector(Jm1, 1, Jm1), w = inv_sqrt(j .* (j + 1));
+    return w;
+  } else {
+    return zeros_vector(0);
+  }
+}
+
+/**
+ * Function by Sean Pinkney, documentation by Claude.
+ * 
+ * Covariance of a GP conditioned on sum-to-zero, in the Helmert basis.
+ *
+ * For a symmetric covariance matrix K (J x J) and Helmert basis H (J x (J - 1)),
+ * with columns h_k = w_k * (1_k, -k, 0, ..., 0) and w_k = 1 / sqrt(k * (k + 1)),
+ * returns
+ *
+ *   B = H' (K - K 1 1' K / (1' K 1)) H = H' K H - (H' K 1)(H' K 1)' / (1' K 1).
+ *
+ * The inner term is the covariance of f ~ GP(0, K) conditioned on 1'f = 0.
+ * Because the columns of H are orthonormal and orthogonal to 1, B is that
+ * covariance expressed in coordinates of the (J - 1)-dimensional sum-to-zero
+ * subspace, so it is full rank when K is positive definite.
+ *
+ * H is never formed. Each column of K H is a running sum of columns of K
+ * minus a multiple of the next column, so B is built in O(J^2) time with
+ * O(J) extra memory, instead of the O(J^3) of explicit J x J products.
+ *
+ * @param K   Symmetric positive definite covariance matrix (J x J)
+ * @param w   Helmert scales from helmert_scales(J), length J - 1
+ * @return    Symmetric (J - 1) x (J - 1) covariance matrix B
+ */
+matrix quad_form_helmert_schur(matrix K, vector w) {
+  int J = rows(K), Jm1 = J - 1;
+  matrix[Jm1, Jm1] B;
+  vector[J] r = K * ones_vector(J),  // K 1
+            p = zeros_vector(J);  // p[i] = sum_{j <= l} K[i, j]
+  real d = sum(r), s = 0;  // 1' K 1
+  vector[Jm1] v;  // H' K 1
+  for (k in 1:Jm1) {
+    s += r[k];
+    v[k] = w[k] * (s - k * r[k + 1]);
+  }
+  for (l in 1:Jm1) {
+    real acc = 0,  // sum_{i' < i} c[i']
+         vl_d = v[l] / d;
+    for (i in 1:J) {
+      p[i] += K[i, l];
+      if (i <= l + 1) {
+        real c = p[i] - l * K[i, l + 1];  // (K H)[i, l] / w[l]
+        if (i > 1) {
+          int im1 = i - 1;
+          B[im1, l] = (w[im1] * w[l]) * (acc - im1 * c) - v[im1] * vl_d;
+          B[l, im1] = B[im1, l];
+        }
+        acc += c;
+      }
+    }
+  }
+  return B;
+}
+
+/**
+ * Function and documentation by Claude. 
+ *
+ * Covariance of a shared GP kernel conditioned on sum-to-zero within each
+ * season, in a block-diagonal Helmert basis.
+ *
+ * Observations are sorted by season, with season k having J_k[k] entries.
+ * Let A (N x K) be the season-indicator matrix and H (N x M, M = N - K) the
+ * block-diagonal Helmert basis, with one block per season whose columns are
+ * h_l = w_l * (1_l, -l, 0, ...), w_l = 1 / sqrt(l * (l + 1)). Returns
+ *
+ *   B = H' (C - C A (A' C A)^-1 A' C) H
+ *     = H' C H - (H' C A)(A' C A)^-1 (A' C H),
+ *
+ * the covariance of f ~ GP(0, C) conditioned on A'f = 0 (each season's
+ * effects sum to zero), expressed in coordinates of the M-dimensional
+ * within-season sum-to-zero subspace. B is full rank when C is positive
+ * definite. The same kernel C is shared by all seasons.
+ *
+ * H and A are never formed. C H and C A are built one season at a time with
+ * running sums, and H' (.) is applied the same way down the rows, so the cost
+ * is O(N^2) time plus a K x K Cholesky, with O(N^2) memory for the work matrix.
+ *
+ * @param C     Symmetric positive definite kernel matrix (N x N), sorted by season
+ * @param J_k   Season sizes, length K, summing to N
+ * @param w     Helmert scales from helmert_scales(), length >= max(J_k) - 1
+ * @return      Symmetric M x M matrix B, where M = N - K
+ */
+matrix quad_form_helmert_schur_blocks(matrix C, data array[] int J_k, 
+    data vector w) {
+  int K = size(J_k), Kp1 = K + 1, N = rows(C), M = N - K;
+  // ro[k] = rows before season k; co[k] = Helmert columns before season k
+  array[Kp1] int ro = rep_array(0, Kp1), co = rep_array(0, Kp1);
+  for (k in 1:K) {
+    ro[k + 1] = ro[k] + J_k[k];
+    co[k + 1] = co[k] + J_k[k] - 1;
+  }
+
+  // Y = [C H, C A], N x (M + K), one season at a time with running sums
+  matrix[N, M + K] Y;
+  for (k in 1:K) {
+    vector[N] s = zeros_vector(N);
+    for (l in 1:(J_k[k] - 1)) {
+      s += C[:, ro[k] + l];
+      Y[:, co[k] + l] = w[l] * (s - l * C[:, ro[k] + l + 1]);
+    }
+    Y[:, M + k] = s + C[:, ro[k + 1]];
+  }
+
+  // G = H' Y = [H' C H, H' C A], M x (M + K), running sums down the rows
+  matrix[M, M + K] G;
+  for (k in 1:K) {
+    row_vector[M + K] s = rep_row_vector(0, M + K);
+    for (i in 1:(J_k[k] - 1)) {
+      s += Y[ro[k] + i, :];
+      G[co[k] + i, :] = w[i] * (s - i * Y[ro[k] + i + 1, :]);
+    }
+  }
+
+  // A' C A is just block sums of C A
+  matrix[K, K] ACA;
+  for (k in 1:K) {
+    for (kk in 1:K) {
+      ACA[k, kk] = sum(Y[(ro[k] + 1):ro[k + 1], M + kk]);
+    }
+  }
+
+  // W'W = (H' C A)(A' C A)^-1 (A' C H), via the Cholesky factor of A' C A
+  matrix[K, M] W = mdivide_left_tri_low(
+    cholesky_decompose(add_diag(ACA, 1e-9)), G[:, (M + 1):(M + K)]');
+  return symmetrize_from_lower_tri(G[:, 1:M] - crossprod(W));
+}
