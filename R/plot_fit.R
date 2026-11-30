@@ -769,7 +769,7 @@ plot_partitions <- function(
           submodel = "Occupancy",
           .before = 1
         ) |>
-        dplyr::rename(partition = v) |>
+        dplyr::rename(component = v) |>
         dplyr::rename_with(~ sub("^psi_", "", .))
     } else if (psi_V == 1) {
       cli::cli_warn(
@@ -887,7 +887,7 @@ plot_partitions <- function(
           submodel = "Detection",
           .before = 1
         ) |>
-        dplyr::rename(partition = v) |>
+        dplyr::rename(component = v) |>
         dplyr::rename_with(~ sub("^mu_", "", .))
     } else if (mu_V == 1) {
       cli::cli_warn(
@@ -911,24 +911,24 @@ plot_partitions <- function(
   ggplot2::ggplot(draws) +
     ggplot2::aes(
       xdist = if (scales) tau else phi,
-      y = forcats::fct_rev(partition)
+      y = forcats::fct_rev(component)
     ) +
     ggplot2::facet_wrap(~submodel, nrow = 1, scales = "free") +
     ggh4x::facetted_pos_scales(
       y = list(
         Occupancy = ggplot2::scale_y_discrete(
-          limits = rev(levels(psi_phi$partition))
+          limits = rev(levels(psi_phi$component))
         ),
         Detection = ggplot2::scale_y_discrete(
-          limits = rev(levels(mu_phi$partition))
+          limits = rev(levels(mu_phi$component))
         )
       )
     ) +
     ggdist::stat_pointinterval(...) +
     ggplot2::scale_x_continuous(expand = c(0, 0)) +
     ggplot2::labs(
-      x = "Estimate",
-      y = if (scales) "Scale" else "Variance Partition"
+      x = if (scales) "Scale" else "Variance Partition",
+      y = "Component"
     )
 }
 

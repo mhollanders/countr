@@ -60,6 +60,8 @@
 #' @param psi_nu_ell Numeric vector of length 2. `c(alpha, beta)` for an
 #'   InvGamma(alpha, beta) prior on the occupancy season GP length scale.
 #'   Default: `c(1, 1)`.
+#' @param epsilon_ell Numeric vector of length 2. `c(alpha, beta)` for an
+#'   InvGamma(alpha, beta) prior on the OLRE length scale. Default: `c(1, 1)`.
 #' @param sigma_bar Positive scalar. Rate parameter for the approximate
 #'   penalised-complexity prior on baseline overdispersion. For negative
 #'   binomial models, an Exponential(`sigma_bar`) prior is placed
@@ -133,6 +135,7 @@ set_priors <- function(
   nu_ell = c(1, 1),
   psi_iota_ell = c(1, 1),
   psi_nu_ell = c(1, 1),
+  epsilon_ell = c(1, 1),
   sigma_bar = 1,
   sigma_W = 1,
   alpha_O = 1,
@@ -167,10 +170,11 @@ set_priors <- function(
     iota_ell = 2L,
     kappa_ell = 2L,
     kappa_ell_periodic = 2L,
+    kappa_phi = 2L,
     nu_ell = 2L,
     psi_iota_ell = 2L,
     psi_nu_ell = 2L,
-    kappa_phi = 2L,
+    epsilon_ell = 2L,
     sigma_bar = 1L,
     sigma_W = 1L,
     alpha_O = 1L,
@@ -223,6 +227,7 @@ set_priors <- function(
       nu_ell_inv_gamma = nu_ell,
       psi_iota_ell_inv_gamma = psi_iota_ell,
       psi_nu_ell_inv_gamma = psi_nu_ell,
+      epsilon_ell_inv_gamma = epsilon_ell,
       sigma_bar_lambda = sigma_bar,
       sigma_W_exponential = sigma_W,
       alpha_O_LKJ = alpha_O,
@@ -341,6 +346,8 @@ print.countr_priors <- function(x, ...) {
       "kappa_ell (periodic)" = "InvGamma({x$kappa_ell_periodic_inv_gamma[1]},
                                          {x$kappa_ell_periodic_inv_gamma[2]})",
       "kappa_phi" = "Dirichlet({x$kappa_phi_dirichlet[1]}, {x$kappa_phi_dirichlet[2]})",
+      "epsilon_ell" = "InvGamma({x$epsilon_ell_inv_gamma[1]},
+                              {x$epsilon_ell_inv_gamma[2]})",
       "sigma_bar" = "Exponential({x$sigma_bar_lambda}) or Rayleigh({1/x$sigma_bar_lambda})",
       "sigma_W" = "Exponential({x$sigma_W_exponential})",
       "alpha_O" = "LKJ({x$alpha_O_LKJ})",

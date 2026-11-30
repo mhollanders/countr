@@ -63,10 +63,12 @@
 #'     applies to all types; list names must match the exposure types. The
 #'     boundary is inclusive and `0` retains only same-survey effects. Default:
 #'     `NULL` (no lag truncation).
-#' @param overdispersion `character`. Overdispersion model for the observation
-#'   process. One of `"nb"` (negative binomial, default),
-#'   `"gp"` (geometric Poisson), `"olre"` (observation-level random effects),
-#'   or `"none"` (Poisson).
+#' @param overdispersion Overdispersion model for the observation process. One
+#'   of `"nb"` (negative binomial, default), `"gp"` (geometric Poisson),
+#'   `"none"` (Poisson), or [olre()] for observation-level random effects.
+#'   [olre()] defaults to an unstructured random effect (`olre("mvn")`); pass a
+#'   [gp()] object to `olre()` (e.g. `olre(gp())`) for a Gaussian-process
+#'   structured effect.
 #' @param variance_decomposition `character`. Prior for variance partitions.
 #'   One of `"logistic-normal"` (default) or `"dirichlet"`.
 #' @param ppc `character`. Posterior predictive checks to compute. One of `"y"`
@@ -112,7 +114,7 @@
 #'     \item{`countr_data`}{The original `countr_data` object from
 #'       [make_data()].}
 #'   }
-#' @seealso [make_data()], [set_priors()], [gp()], and
+#' @seealso [make_data()], [set_priors()], [gp()], [olre()], and
 #'   [pp_check.countr_fit()]. The statistical model is described in
 #'   `vignette("model")`.
 #' @export
@@ -123,7 +125,7 @@ countr <- function(
   random = list(),
   region_params = list(),
   exposure_params = list(),
-  overdispersion = c("nb", "gp", "olre", "none"),
+  overdispersion = c("nb", "gp", olre(), "none"),
   variance_decomposition = c("logistic-normal", "dirichlet"),
   ppc = c("y", "Q", "none"),
   sampler = c("nuts", "walnuts"),
@@ -147,7 +149,15 @@ countr <- function(
   }
 
   # match arguments
-  overdispersion <- match.arg(overdispersion)
+  is_olre <- inherits(overdispersion, "olre")
+  if (!is_olre) {
+    # the default vector mixes strings with an olre() object, so resolve its
+    # first (default) element before matching
+    if (is.list(overdispersion)) {
+      overdispersion <- overdispersion[[1L]]
+    }
+    overdispersion <- match.arg(overdispersion, c("nb", "gp", "none"))
+  }
   variance_decomposition <- match.arg(variance_decomposition)
   ppc <- match.arg(ppc)
 
@@ -235,12 +245,12 @@ countr <- function(
         {.arg random = list(survey = "none")}.'
       )
     }
-    if (overdispersion %in% c("nb", "gp")) {
+    if (!is_olre && overdispersion %in% c("nb", "gp")) {
       OD_r <- as.integer(region_params$overdispersion)
     } else if (region_params$overdispersion) {
       cli::cli_abort(
-        'Set {.arg region_params = list(overdispersion = FALSE)} when
-        {.arg overdispersion != c("nb", "gp")}.'
+        'Set {.arg region_params = list(overdispersion = FALSE)} unless
+        {.arg overdispersion} is {.val nb} or {.val gp}.'
       )
     }
     if (random$season_occ$random) {
@@ -412,15 +422,21 @@ countr <- function(
     ),
     list(
       random = purrr::map_int(random, ~ .$random),
-      kernel = purrr::map_int(random, ~ .$kernel),
-      period = random$survey$period,
-      OD = switch(
-        overdispersion,
-        "none" = 0L,
-        "olre" = 1L,
-        "nb" = 2L,
-        "gp" = 3L
+      kernel = c(
+        purrr::map_int(random, ~ .$kernel),
+        if (is_olre) overdispersion$kernel else 0L
       ),
+      period = random$survey$period,
+      OD = if (is_olre) {
+        1L
+      } else {
+        switch(
+          overdispersion,
+          "none" = 0L,
+          "nb" = 2L,
+          "gp" = 3L
+        )
+      },
       dirichlet = as.integer(variance_decomposition == "dirichlet"),
       PPC = switch(ppc, "none" = 0L, "y" = 1L, "Q" = 2L),
       dyn = as.integer(dyn),
@@ -447,6 +463,24 @@ countr <- function(
       )
     }
   }
+  od_label <- if (is_olre) {
+    paste0(
+      "OLRE (",
+      if (overdispersion$kernel > 0) {
+        paste0("GP, ", kernel_label(overdispersion$kernel))
+      } else {
+        "unstructured"
+      },
+      ")"
+    )
+  } else {
+    switch(
+      overdispersion,
+      "none" = "None (Poisson)",
+      "nb" = "Negative Binomial",
+      "gp" = "Geometric Poisson"
+    )
+  }
 
   # log model components
   cli::cli_inform(c(
@@ -468,11 +502,7 @@ countr <- function(
            {fmt_effect(random$season_occ, 'occupancy')}"
       )
     },
-    " " = "Overdispersion: {switch(overdispersion,
-                                 'none' = 'None (Poisson)',
-                                 'olre' = 'OLRE (Poisson)',
-                                 'nb' = 'Negative Binomial',
-                                 'gp' = 'Geometric Poisson')}",
+    " " = "Overdispersion: {od_label}",
     " " = "Variance decomposition: {switch(variance_decomposition,
                                          'dirichlet' = 'Dirichlet',
                                          'logistic-normal' = 'Logistic-normal')}",

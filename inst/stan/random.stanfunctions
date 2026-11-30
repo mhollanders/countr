@@ -201,34 +201,52 @@ matrix survey_kernels(data array[] real surveys, data int kernel, real tau,
 /**
  * Produce mean and species-specific observation-level effects.
  *
- * @param J_ik   Number of surveys [IK]
- * @param bar_u  Free mean effects
- * @param bar_u  Species scales
- * @param s_u    Free species effects
+ * @param J_ik     Number of surveys [IK]
+ * @param j_ik     Survey indices
+ * @param surveys  Survey identifiers
+ * @param kernel   Kernel class
+ * @param w        Helmert scales
+ * @param bar_u    Free mean effects
+ * @param s_u      Free species effects
+ * @param ell      Length-scale
  *
  * @return epsilon_bar  Mean effects [N]
  * @return epsilon_s    Species effects [N, S]
  * @return epsilon      Effects
  */
 tuple(vector, matrix, matrix) 
-  observation_effects(data array[] int J_ik, vector bar_u, vector epsilon_s_t,
-     matrix s_u) {
-  int N = sum(J_ik), Sm1 = cols(s_u), S = Sm1 + 1, MS = S > 1, j_idx = 0, 
-      u_idx = 0;
+  observation_effects(data array[] int J_ik, data array[] int j_ik, 
+    data array[] real surveys, data int kernel, data vector w, vector bar_u, 
+    vector epsilon_s_t, matrix s_u, vector ell) {
+  int N = size(j_ik), Sm1 = cols(s_u), S = Sm1 + 1, MS = S > 1, j_idx = 0, 
+      u_idx = 0, GP = kernel > 0, J = size(surveys);
+  matrix[GP * J, J] K;
+  if (GP) {
+    K = kernel == 1 ? gp_exp_quad_cov(surveys, 1., ell[1]) 
+        : kernel == 2 ? gp_matern32_cov(surveys, 1., ell[1]) 
+          : gp_matern52_cov(surveys, 1., ell[1]);
+  }
   vector[N] epsilon_bar = zeros_vector(N);
   matrix[N, MS * S] epsilon_s = rep_matrix(0, N, MS * S);
   for (ik in 1:size(J_ik)) {
-    int J = J_ik[ik], Jm1 = J - 1;
+    int J_ikk = J_ik[ik], Jm1 = J_ikk - 1;
     if (Jm1) {
-      real j_scale = sqrt(J * inv(Jm1));
-      array[J] int j = linspaced_int_array(J, j_idx + 1, j_idx + J);
+      real j_scale = sqrt(J_ikk * inv(Jm1));
+      array[J_ikk] int j = linspaced_int_array(J_ikk, j_idx + 1, j_idx + J_ikk);
       array[Jm1] int u = linspaced_int_array(Jm1, u_idx + 1, u_idx + Jm1);
-      epsilon_bar[j] = j_scale * sum_to_zero_constrain(bar_u[u]);
+      matrix[GP * Jm1, Jm1] L;
+      if (GP) { 
+        L = cholesky_decompose(add_diag(quad_form_helmert_schur(
+          K[j_ik[j], j_ik[j]], w[:Jm1]), 1e-9));
+      }
+      epsilon_bar[j] = j_scale * sum_to_zero_constrain(
+        GP ? L * bar_u[u] : bar_u[u]);
       if (MS) {
-        epsilon_s[j] = j_scale * sum_to_zero_constrain(s_u[u]);
+        epsilon_s[j] = j_scale * sum_to_zero_constrain(
+          GP ? L * s_u[u] : s_u[u]);
       }
     }
-    j_idx += J;
+    j_idx += J_ikk;
     u_idx += Jm1;
   }
   epsilon_s = diag_post_multiply(epsilon_s, epsilon_s_t);

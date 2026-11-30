@@ -86,7 +86,7 @@ data {
   
   // random effects
   array[5] int<lower=0, upper=1> random;
-  array[5] int<lower=0, upper=3> kernel;
+  array[6] int<lower=0, upper=3> kernel;
   real<lower=0> period;
   
   // indicators
@@ -116,7 +116,8 @@ data {
                      nu_ell_inv_gamma, // season GP length scale
                      kappa_ell_inv_gamma, // survey GP length scale
                      kappa_ell_periodic_inv_gamma, // periodic GP length scale
-                     kappa_phi_dirichlet; // survey GP variance partitions
+                     kappa_phi_dirichlet, // survey GP variance partitions
+                     epsilon_ell_inv_gamma;  // OLRE GP length scale
   real<lower=0> sigma_bar_lambda, sigma_W_exponential, alpha_O_LKJ, 
     psi_beta_s_O_LKJ, psi_beta_r_O_LKJ, beta_s_O_LKJ, beta_r_O_LKJ, 
     gamma_s_O_LKJ, gamma_r_O_LKJ, psi_iota_O_LKJ, psi_nu_O_LKJ, iota_O_LKJ, 
@@ -328,6 +329,7 @@ parameters {
   vector[OLRE * (N - IK)] epsilon_bar_u;
   matrix[OLRE * (N - IK), Sm1] epsilon_s_u;
   array[MS * OLRE] simplex[S] epsilon_phi;
+  vector<lower=0>[kernel[6] > 0] epsilon_ell;
 }
 transformed parameters {
   // occupancy log odds variance partitions
@@ -356,7 +358,7 @@ transformed parameters {
       mu_pseudovar[1] += square(sigma_bar[1]);
     }
     if (GP) {
-      mu_pseudovar[1] += 1. + square(sigma_bar[1]);
+      mu_pseudovar[1] *= 1. + square(sigma_bar[1]);
     }
     if (mu_V > 1) {
       mu_phi = dirichlet ? sum_to_zero_simplex_jacobian(mu_phi_z[1])
@@ -1154,9 +1156,9 @@ transformed parameters {
           epsilon_O[1], s_scales), 1e-9))';
       }
       tuple(vector[N], matrix[N, MS * S], matrix[N, S]) effects = 
-        observation_effects(J_ik, 
+        observation_effects(J_ik, j_ik, surveys, kernel[6], j_scales,
           nc ? mu_tau[mu_idx] * epsilon_bar_u : epsilon_bar_u, epsilon_s_t,
-          s_scale * epsilon_s_u * epsilon_O_U);
+          s_scale * epsilon_s_u * epsilon_O_U, epsilon_ell);
       if (MS) {
         epsilon_bar = effects.1;
         epsilon_s = effects.2;
@@ -1267,6 +1269,9 @@ transformed parameters {
     if (MS || OD_r) {
       lprior += exponential_lpdf(sigma_W[1] | sigma_W_exponential);
     }
+  } else if (kernel[6]) {
+    lprior += inv_gamma_lpdf(epsilon_ell[1] | epsilon_ell_inv_gamma[1],
+      epsilon_ell_inv_gamma[2]);
   }
 }
 model {
