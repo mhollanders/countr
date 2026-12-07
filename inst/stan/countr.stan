@@ -396,9 +396,7 @@ transformed parameters {
   matrix[dyn * 3, S] lambda;
   if (dyn) {
     if (MS) {
-      if (nc) {
-        lambda_t = sqrt(lambda_phi[1]) * lambda_scale;
-      }
+      lambda_t = sqrt(lambda_phi[1]) * lambda_scale;
       vector[3] log_lambda_bar = lambda_bar_z;
       if (nc) {
         log_lambda_bar *= lambda_t[1];
