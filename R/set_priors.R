@@ -39,6 +39,20 @@
 #' @param tau_spat Numeric vector of length 2. `c(shape, rate)` for a
 #'   Gamma(shape, rate) prior on the mean lifetime (`1 / rate`) of exponential
 #'   spatial decay of exposures, in km. Default: `c(1, 1)`.
+#' @param delta_tau Positive scalar. Exponential prior rate for the scale (SD)
+#'   of species-level exposure effects. Default: `2`.
+#' @param tau_temp_tau Positive scalar. Exponential prior rate for the scale
+#'   (SD) of species-level temporal exponential decay parameters on the
+#'   bisoftplus scale. Default: `2`.
+#' @param omega_tau Positive scalar. Exponential prior rate for the scale (SD)
+#'   of species-level temporal gamma decay shape parameters on the bisoftplus
+#'   scale. Default: `2`.
+#' @param ell_star_tau Positive scalar. Exponential prior rate for the scale
+#'   (SD) of species-level temporal gamma decay mode parameters on the
+#'   bisoftplus scale. Default: `2`.
+#' @param tau_spat_tau Positive scalar. Exponential prior rate for the scale
+#'   (SD) of species-level spatial decay parameters on the bisoftplus scale.
+#'   Default: `2`.
 #' @param iota_ell Numeric vector of length 2. `c(alpha, beta)` for an
 #'   InvGamma(alpha, beta) prior on the detection spatial GP length scale.
 #'   Default: `c(1, 1)`.
@@ -128,6 +142,11 @@ set_priors <- function(
   omega = c(1, 1),
   ell_star = c(1, 0.01),
   tau_spat = c(1, 1),
+  delta_tau = 2,
+  tau_temp_tau = 2,
+  omega_tau = 2,
+  ell_star_tau = 2,
+  tau_spat_tau = 2,
   iota_ell = c(1, 1),
   kappa_ell = c(1, 1),
   kappa_ell_periodic = c(1, 1),
@@ -167,6 +186,11 @@ set_priors <- function(
     omega = 2L,
     ell_star = 2L,
     tau_spat = 2L,
+    delta_tau = 1L,
+    tau_temp_tau = 1L,
+    omega_tau = 1L,
+    ell_star_tau = 1L,
+    tau_spat_tau = 1L,
     iota_ell = 2L,
     kappa_ell = 2L,
     kappa_ell_periodic = 2L,
@@ -220,6 +244,11 @@ set_priors <- function(
       omega_gamma = omega,
       ell_star_gamma = ell_star,
       tau_spat_gamma = tau_spat,
+      delta_tau_exponential = delta_tau,
+      tau_temp_tau_exponential = tau_temp_tau,
+      omega_tau_exponential = omega_tau,
+      ell_star_tau_exponential = ell_star_tau,
+      tau_spat_tau_exponential = tau_spat_tau,
       iota_ell_inv_gamma = iota_ell,
       kappa_ell_inv_gamma = kappa_ell,
       kappa_ell_periodic_inv_gamma = kappa_ell_periodic,
@@ -334,6 +363,11 @@ print.countr_priors <- function(x, ...) {
       "omega" = "Gamma({x$omega_gamma[1]}, {x$omega_gamma[2]})",
       "ell_star" = "Gamma({x$ell_star_gamma[1]}, {x$ell_star_gamma[2]})",
       "tau_spat" = "Gamma({x$tau_spat_gamma[1]}, {x$tau_spat_gamma[2]})",
+      "delta_tau" = "Exponential({x$delta_tau_exponential})",
+      "tau_temp_tau" = "Exponential({x$tau_temp_tau_exponential})",
+      "omega_tau" = "Exponential({x$omega_tau_exponential})",
+      "ell_star_tau" = "Exponential({x$ell_star_tau_exponential})",
+      "tau_spat_tau" = "Exponential({x$tau_spat_tau_exponential})",
       "psi_iota_ell" = "InvGamma({x$psi_iota_ell_inv_gamma[1]},
                                  {x$psi_iota_ell_inv_gamma[2]})",
       "psi_nu_ell" = "InvGamma({x$psi_nu_ell_inv_gamma[1]},

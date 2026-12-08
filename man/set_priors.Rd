@@ -17,6 +17,11 @@ set_priors(
   omega = c(1, 1),
   ell_star = c(1, 0.01),
   tau_spat = c(1, 1),
+  delta_tau = 2,
+  tau_temp_tau = 2,
+  omega_tau = 2,
+  ell_star_tau = 2,
+  tau_spat_tau = 2,
   iota_ell = c(1, 1),
   kappa_ell = c(1, 1),
   kappa_ell_periodic = c(1, 1),
@@ -24,6 +29,7 @@ set_priors(
   nu_ell = c(1, 1),
   psi_iota_ell = c(1, 1),
   psi_nu_ell = c(1, 1),
+  epsilon_ell = c(1, 1),
   sigma_bar = 1,
   sigma_W = 1,
   alpha_O = 1,
@@ -91,6 +97,25 @@ in units of the chosen \code{survey_length}. Default: \code{c(1, 0.01)}.}
 Gamma(shape, rate) prior on the mean lifetime (\code{1 / rate}) of exponential
 spatial decay of exposures, in km. Default: \code{c(1, 1)}.}
 
+\item{delta_tau}{Positive scalar. Exponential prior rate for the scale (SD)
+of species-level exposure effects. Default: \code{2}.}
+
+\item{tau_temp_tau}{Positive scalar. Exponential prior rate for the scale
+(SD) of species-level temporal exponential decay parameters on the
+bisoftplus scale. Default: \code{2}.}
+
+\item{omega_tau}{Positive scalar. Exponential prior rate for the scale (SD)
+of species-level temporal gamma decay shape parameters on the bisoftplus
+scale. Default: \code{2}.}
+
+\item{ell_star_tau}{Positive scalar. Exponential prior rate for the scale
+(SD) of species-level temporal gamma decay mode parameters on the
+bisoftplus scale. Default: \code{2}.}
+
+\item{tau_spat_tau}{Positive scalar. Exponential prior rate for the scale
+(SD) of species-level spatial decay parameters on the bisoftplus scale.
+Default: \code{2}.}
+
 \item{iota_ell}{Numeric vector of length 2. \code{c(alpha, beta)} for an
 InvGamma(alpha, beta) prior on the detection spatial GP length scale.
 Default: \code{c(1, 1)}.}
@@ -118,6 +143,9 @@ Default: \code{c(1, 1)}.}
 \item{psi_nu_ell}{Numeric vector of length 2. \code{c(alpha, beta)} for an
 InvGamma(alpha, beta) prior on the occupancy season GP length scale.
 Default: \code{c(1, 1)}.}
+
+\item{epsilon_ell}{Numeric vector of length 2. \code{c(alpha, beta)} for an
+InvGamma(alpha, beta) prior on the OLRE length scale. Default: \code{c(1, 1)}.}
 
 \item{sigma_bar}{Positive scalar. Rate parameter for the approximate
 penalised-complexity prior on baseline overdispersion. For negative

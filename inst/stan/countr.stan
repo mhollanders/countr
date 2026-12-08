@@ -129,6 +129,8 @@ data {
                      omega_gamma,  // temporal gamma decay shape
                      ell_star_gamma,  // temporal gamma decay mode
                      tau_spat_gamma; // spatial exponential decay mean lifetime
+  real<lower=0> delta_tau_exponential, tau_temp_tau_exponential,
+    omega_tau_exponential, ell_star_tau_exponential, tau_spat_tau_exponential;
 }
 transformed data {
   int MS = S > 1, periodic = kernel[5] > 0 && period > 0, OLRE = OD == 1, 
@@ -1191,11 +1193,11 @@ transformed parameters {
       gamma_lpdf(ell_star_bar | ell_star_gamma[1], ell_star_gamma[2]) +
       gamma_lpdf(tau_spat_bar | tau_spat_gamma[1], tau_spat_gamma[2]);
     if (MS) {
-      lprior += exponential_lpdf(delta_tau | 2) +
-        exponential_lpdf(tau_temp_tau | 2) +
-        exponential_lpdf(omega_tau | 2) +
-        exponential_lpdf(ell_star_tau | 2) +
-        exponential_lpdf(tau_spat_tau | 2);
+      lprior += exponential_lpdf(delta_tau | delta_tau_exponential) +
+        exponential_lpdf(tau_temp_tau | tau_temp_tau_exponential) +
+        exponential_lpdf(omega_tau | omega_tau_exponential) +
+        exponential_lpdf(ell_star_tau | ell_star_tau_exponential) +
+        exponential_lpdf(tau_spat_tau | tau_spat_tau_exponential);
     }
   }
   if (kernel[1]) {

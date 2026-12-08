@@ -11,7 +11,7 @@ countr(
   random = list(),
   region_params = list(),
   exposure_params = list(),
-  overdispersion = c("nb", "gp", "olre", "none"),
+  overdispersion = c("nb", "gp", olre(), "none"),
   variance_decomposition = c("logistic-normal", "dirichlet"),
   ppc = c("y", "Q", "none"),
   sampler = c("nuts", "walnuts"),
@@ -96,10 +96,12 @@ boundary is inclusive and \code{0} retains only same-survey effects. Default:
 \code{NULL} (no lag truncation).
 }}
 
-\item{overdispersion}{\code{character}. Overdispersion model for the observation
-process. One of \code{"nb"} (negative binomial, default),
-\code{"gp"} (geometric Poisson), \code{"olre"} (observation-level random effects),
-or \code{"none"} (Poisson).}
+\item{overdispersion}{Overdispersion model for the observation process. One
+of \code{"nb"} (negative binomial, default), \code{"gp"} (geometric Poisson),
+\code{"none"} (Poisson), or \code{\link[=olre]{olre()}} for observation-level random effects.
+\code{\link[=olre]{olre()}} defaults to an unstructured random effect (\code{olre("mvn")}); pass a
+\code{\link[=gp]{gp()}} object to \code{olre()} (e.g. \code{olre(gp())}) for a Gaussian-process
+structured effect.}
 
 \item{variance_decomposition}{\code{character}. Prior for variance partitions.
 One of \code{"logistic-normal"} (default) or \code{"dirichlet"}.}
@@ -161,7 +163,7 @@ stanli >= 0.30.1. Automatically determines number of species in the supplied
 data and whether a single or multiseason model is required.
 }
 \seealso{
-\code{\link[=make_data]{make_data()}}, \code{\link[=set_priors]{set_priors()}}, \code{\link[=gp]{gp()}}, and
+\code{\link[=make_data]{make_data()}}, \code{\link[=set_priors]{set_priors()}}, \code{\link[=gp]{gp()}}, \code{\link[=olre]{olre()}}, and
 \code{\link[=pp_check.countr_fit]{pp_check.countr_fit()}}. The statistical model is described in
 \code{vignette("model")}.
 }
