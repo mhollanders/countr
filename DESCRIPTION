@@ -1,5 +1,5 @@
 Package: countr
-Title: Occupancy Models for Automated Recording Unit (ARU) DataBay
+Title: Occupancy Models with Count Observation Models
 Version: 0.0.0.9000
 Authors@R: 
     person("Matthijs", "Hollanders", , "matthijs.hollanders@gmail.com", role = c("aut", "cre"),
