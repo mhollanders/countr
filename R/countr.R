@@ -522,7 +522,7 @@ countr <- function(
     file = stan_file %||% system.file("stan/countr.stan", package = "countr"),
     data = stan_data,
     threads_per_chain = threads,
-    include_paths = system.file("stan", package = "countr"),
+    # include_paths = system.file("stan", package = "countr"),
     fast_math = TRUE
   ) |>
     sampler_fn(...)

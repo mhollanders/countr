@@ -49,7 +49,7 @@ tuple(vector, matrix, matrix, array[] matrix, array[] matrix)
       beta_r[:, p] = sum_to_zero_constrain(L_r[:, p]);
     }
     if (nc) {
-      beta_r = diag_pre_multiply(tau[idx + 1:idx + P_r], beta_r);
+      beta_r = diag_post_multiply(beta_r, tau[idx + 1:idx + P_r]);
     }
     idx += P_r;
     if (MS) {
