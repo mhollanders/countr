@@ -21,7 +21,7 @@ tuple(vector, matrix, matrix, array[] matrix, array[] matrix)
   coef_cont(data array[] int r_idx, data int nc, vector tau, matrix r_O_L, 
     vector bar_z, matrix s_u, matrix r_u, matrix rs_u) {
   int P = size(bar_z), P_r = size(r_idx), Sm1 = rows(s_u), S = Sm1 + 1, 
-    MS = S > 1, Rm1 = cols(r_u), R = Rm1 + 1;
+    MS = S > 1, Rm1 = rows(r_u), R = Rm1 + 1;
   vector[P] beta_bar = bar_z;
   if (nc) {
     beta_bar .*= tau[:P];

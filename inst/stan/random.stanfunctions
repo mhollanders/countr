@@ -219,7 +219,7 @@ tuple(vector, matrix, matrix)
     data array[] real surveys, data int kernel, data vector w, vector bar_u, 
     vector epsilon_s_t, matrix s_u, vector ell) {
   int N = size(j_ik), Sm1 = cols(s_u), S = Sm1 + 1, MS = S > 1, j_idx = 0, 
-      u_idx = 0, GP = kernel > 0, J = size(surveys);
+    u_idx = 0, GP = kernel > 0, J = size(surveys);
   matrix[GP * J, J] K;
   if (GP) {
     K = kernel == 1 ? gp_exp_quad_cov(surveys, 1., ell[1]) 
