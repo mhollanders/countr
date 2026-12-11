@@ -11,60 +11,58 @@ linpred_occupancy <- function(
     include,
     list(intercepts = TRUE, predictors = TRUE, site = TRUE, season = TRUE)
   )
-  cached <- linpred_cache_get(fit, context$key)
-  if (is.null(cached)) {
-    data <- linpred_metadata(context$countr_data, context$stan_data) |>
-      dplyr::distinct(ik, s, .keep_all = TRUE) |>
-      dplyr::select(-n)
-    variables <- linpred_variables(context$stan_data, "occupancy")
-    draws <- linpred_draws(fit, variables, context$ndraws, context$seed)
-    data$z <- linpred_take(draws, "z", cbind(data$ik, data$s))
-    data$alpha <- linpred_take(
-      draws,
-      "alpha",
-      cbind(1L, linpred_shared_region(draws, "alpha", data, 2L), data$s)
-    )
-    data$eta <- data$alpha
-    data <- add_predictor_effects(
-      data,
-      draws,
-      context$stan_data,
-      idx = 1L,
-      row = "ik",
-      pred = "eta"
-    )
-    if (context$stan_data$random[1]) {
-      data$psi_iota <- linpred_take(draws, "psi_iota", cbind(data$i, data$s))
-      data$eta <- data$eta + data$psi_iota
-    }
-    if (context$stan_data$random[2]) {
-      data$psi_nu <- linpred_take(
-        draws,
-        "psi_nu",
-        cbind(
-          linpred_shared_region(draws, "psi_nu", data),
-          data$k,
-          data$s
-        )
-      )
-      data$eta <- data$eta + data$psi_nu
-    }
-    components <- c(
-      "z",
-      "alpha",
-      "psi_betaX",
-      "psi_betaX_cat",
-      "psi_betaX_ord",
-      "psi_iota",
-      "psi_nu"
-    )
-    data <- dplyr::relocate(data, dplyr::any_of(components), .before = eta) |>
-      dplyr::select(-dplyr::where(is.integer))
-    cached <- linpred_cache_set(fit, context$key, data)
+  # Caching reconstructed rvar columns retains too much memory for large fits.
+  # Retain linpred_cache_* helpers for potential future opt-in caching.
+  data <- linpred_metadata(context$countr_data, context$stan_data) |>
+    dplyr::distinct(ik, s, .keep_all = TRUE) |>
+    dplyr::select(-n)
+  variables <- linpred_variables(context$stan_data, "occupancy")
+  draws <- linpred_draws(fit, variables, context$ndraws, context$seed)
+  data$z <- linpred_take(draws, "z", cbind(data$ik, data$s))
+  data$alpha <- linpred_take(
+    draws,
+    "alpha",
+    cbind(1L, linpred_shared_region(draws, "alpha", data, 2L), data$s)
+  )
+  data$eta <- data$alpha
+  data <- add_predictor_effects(
+    data,
+    draws,
+    context$stan_data,
+    idx = 1L,
+    row = "ik",
+    pred = "eta"
+  )
+  if (context$stan_data$random[1]) {
+    data$psi_iota <- linpred_take(draws, "psi_iota", cbind(data$i, data$s))
+    data$eta <- data$eta + data$psi_iota
   }
+  if (context$stan_data$random[2]) {
+    data$psi_nu <- linpred_take(
+      draws,
+      "psi_nu",
+      cbind(
+        linpred_shared_region(draws, "psi_nu", data),
+        data$k,
+        data$s
+      )
+    )
+    data$eta <- data$eta + data$psi_nu
+  }
+  components <- c(
+    "z",
+    "alpha",
+    "psi_betaX",
+    "psi_betaX_cat",
+    "psi_betaX_ord",
+    "psi_iota",
+    "psi_nu"
+  )
+  data <- dplyr::relocate(data, dplyr::any_of(components), .before = eta) |>
+    dplyr::select(-dplyr::where(is.integer))
 
   linpred_apply_include(
-    cached,
+    data,
     "eta",
     list(
       intercepts = "alpha",
@@ -98,88 +96,86 @@ linpred_detection <- function(
     )
   )
 
-  cached <- linpred_cache_get(fit, context$key)
-  if (is.null(cached)) {
-    data <- linpred_metadata(context$countr_data, context$stan_data)
-    variables <- linpred_variables(context$stan_data, "detection")
-    draws <- linpred_draws(fit, variables, context$ndraws, context$seed)
-    data$z <- linpred_take(draws, "z", cbind(data$ik, data$s))
-    data$alpha <- linpred_take(
-      draws,
-      "alpha",
-      cbind(2L, linpred_shared_region(draws, "alpha", data, 2L), data$s)
-    )
-    data$log_mu <- data$alpha
-    data <- add_predictor_effects(
-      data,
-      draws,
-      context$stan_data,
-      idx = 2L,
-      row = "ik",
-      pred = "log_mu"
-    )
-    data <- add_predictor_effects(
-      data,
-      draws,
-      context$stan_data,
-      idx = 3L,
-      row = "n",
-      pred = "log_mu"
-    )
-    if (context$stan_data$P_exp > 0L) {
-      data$dlm <- linpred_take(draws, "dlm", cbind(data$n, data$s))
-      data$log_mu <- data$log_mu + data$dlm
-    }
-    if (context$stan_data$random[3]) {
-      data$iota <- linpred_take(draws, "iota", cbind(data$i, data$s))
-      data$log_mu <- data$log_mu + data$iota
-    }
-    if (context$stan_data$random[4]) {
-      data$nu <- linpred_take(
-        draws,
-        "nu",
-        cbind(linpred_shared_region(draws, "nu", data), data$k, data$s)
-      )
-      data$log_mu <- data$log_mu + data$nu
-    }
-    if (context$stan_data$random[5]) {
-      data$kappa <- linpred_take(
-        draws,
-        "kappa",
-        cbind(linpred_shared_region(draws, "kappa", data), data$j, data$s)
-      )
-      data$log_mu <- data$log_mu + data$kappa
-    }
-    if (context$stan_data$OD == 1L) {
-      data$epsilon <- linpred_take(draws, "epsilon", cbind(data$n, data$s))
-      data$log_mu <- data$log_mu + data$epsilon
-    }
-    components <- c(
-      "z",
-      "alpha",
-      "betaX",
-      "betaX_cat",
-      "betaX_ord",
-      "gammaX",
-      "gammaX_cat",
-      "gammaX_ord",
-      "dlm",
-      "iota",
-      "nu",
-      "kappa",
-      "epsilon"
-    )
-    data <- dplyr::relocate(
-      data,
-      dplyr::any_of(components),
-      .before = log_mu
-    ) |>
-      dplyr::select(-dplyr::where(is.integer))
-    cached <- linpred_cache_set(fit, context$key, data)
+  # Caching reconstructed rvar columns retains too much memory for large fits.
+  # Retain linpred_cache_* helpers for potential future opt-in caching.
+  data <- linpred_metadata(context$countr_data, context$stan_data)
+  variables <- linpred_variables(context$stan_data, "detection")
+  draws <- linpred_draws(fit, variables, context$ndraws, context$seed)
+  data$z <- linpred_take(draws, "z", cbind(data$ik, data$s))
+  data$alpha <- linpred_take(
+    draws,
+    "alpha",
+    cbind(2L, linpred_shared_region(draws, "alpha", data, 2L), data$s)
+  )
+  data$log_mu <- data$alpha
+  data <- add_predictor_effects(
+    data,
+    draws,
+    context$stan_data,
+    idx = 2L,
+    row = "ik",
+    pred = "log_mu"
+  )
+  data <- add_predictor_effects(
+    data,
+    draws,
+    context$stan_data,
+    idx = 3L,
+    row = "n",
+    pred = "log_mu"
+  )
+  if (context$stan_data$P_exp > 0L) {
+    data$dlm <- linpred_take(draws, "dlm", cbind(data$n, data$s))
+    data$log_mu <- data$log_mu + data$dlm
   }
+  if (context$stan_data$random[3]) {
+    data$iota <- linpred_take(draws, "iota", cbind(data$i, data$s))
+    data$log_mu <- data$log_mu + data$iota
+  }
+  if (context$stan_data$random[4]) {
+    data$nu <- linpred_take(
+      draws,
+      "nu",
+      cbind(linpred_shared_region(draws, "nu", data), data$k, data$s)
+    )
+    data$log_mu <- data$log_mu + data$nu
+  }
+  if (context$stan_data$random[5]) {
+    data$kappa <- linpred_take(
+      draws,
+      "kappa",
+      cbind(linpred_shared_region(draws, "kappa", data), data$j, data$s)
+    )
+    data$log_mu <- data$log_mu + data$kappa
+  }
+  if (context$stan_data$OD == 1L) {
+    data$epsilon <- linpred_take(draws, "epsilon", cbind(data$n, data$s))
+    data$log_mu <- data$log_mu + data$epsilon
+  }
+  components <- c(
+    "z",
+    "alpha",
+    "betaX",
+    "betaX_cat",
+    "betaX_ord",
+    "gammaX",
+    "gammaX_cat",
+    "gammaX_ord",
+    "dlm",
+    "iota",
+    "nu",
+    "kappa",
+    "epsilon"
+  )
+  data <- dplyr::relocate(
+    data,
+    dplyr::any_of(components),
+    .before = log_mu
+  ) |>
+    dplyr::select(-dplyr::where(is.integer))
 
   linpred_apply_include(
-    cached,
+    data,
     "log_mu",
     list(
       intercepts = "alpha",
