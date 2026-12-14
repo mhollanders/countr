@@ -85,11 +85,11 @@ real log_prod_exp(row_vector A, vector B) {
  *
  * @return   Simplex with Jacobian adjustment
  */
-vector sum_to_zero_simplex_jacobian(vector u) {
+vector sum_to_zero_simplex_jacobian(vector u, int log) {
   int J = size(u);
   real r = log_sum_exp(u);
   jacobian += sum(u) - J * r;
-  return exp(u - r);
+  return log ? u - r : exp(u - r);
 }
 
 /**

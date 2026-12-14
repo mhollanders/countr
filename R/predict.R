@@ -326,7 +326,7 @@ predict_site_gp <- function(
 #' @return A `ggplot` whose `data` contains additive components and transformed
 #' predictions. The legacy `plot_data` attribute contains the same data.
 #' @seealso [countr()], [make_data()], [plot_sites()]
-#' @export
+# #' @export
 predict <- function(
   fit,
   sites = NULL,

@@ -523,7 +523,7 @@ countr <- function(
     data = stan_data,
     threads_per_chain = threads,
     # include_paths = system.file("stan", package = "countr"),
-    fast_math = TRUE
+    parallel_blas = TRUE
   ) |>
     sampler_fn(...)
 
